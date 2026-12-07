@@ -88,6 +88,14 @@ REPO_MAP: dict[str, Path] = {
     "tdas": ROOT / "TDAS" / "schemas",
     "tas": ROOT / "TAS" / "schemas",
     "cias": ROOT / "CIAS" / "schemas",
+    # PEAS's container (peas.json) $refs the filter (FAS), protection/relay/
+    # switch (EMAS), rf (RFAS) and thermal-management (TMAS) families since
+    # PEAS 97cb1dc / 17ba198 / cf0481b; without these the bundler stops on
+    # "names unknown psma repo".
+    "fas": ROOT / "FAS" / "schemas",
+    "emas": ROOT / "EMAS" / "schemas",
+    "rfas": ROOT / "RFAS" / "schemas",
+    "tmas": ROOT / "TMAS" / "schemas",
 }
 
 #: Bump when the quicktype invocation or bundling changes, so existing

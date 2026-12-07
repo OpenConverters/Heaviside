@@ -44,3 +44,19 @@
 	path = TDAS
 	url = git@github.com:Power-Supply-Manufacturers-Association/TDAS.git
 	branch = main
+[submodule "FAS"]
+	path = FAS
+	url = git@github.com:Power-Supply-Manufacturers-Association/FAS.git
+	branch = main
+[submodule "EMAS"]
+	path = EMAS
+	url = git@github.com:Power-Supply-Manufacturers-Association/EMAS.git
+	branch = main
+[submodule "RFAS"]
+	path = RFAS
+	url = git@github.com:Power-Supply-Manufacturers-Association/RFAS.git
+	branch = main
+[submodule "TMAS"]
+	path = TMAS
+	url = git@github.com:Power-Supply-Manufacturers-Association/TMAS.git
+	branch = main
