@@ -60,3 +60,6 @@
 	path = TMAS
 	url = git@github.com:Power-Supply-Manufacturers-Association/TMAS.git
 	branch = main
+[submodule "COAS"]
+	path = COAS
+	url = git@github.com:Power-Supply-Manufacturers-Association/COAS.git
