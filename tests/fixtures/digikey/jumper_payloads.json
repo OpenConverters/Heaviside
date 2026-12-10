@@ -1,0 +1,202 @@
+{
+ "RC0603FR-070RL": {
+  "_fetch": {
+   "url": "https://api.digikey.com/Search/v3/Products/RC0603FR-070RL",
+   "fetched_at": "2026-12-10T00:24:50.532752+00:00",
+   "status": 200
+  },
+  "response": {
+   "ManufacturerPartNumber": "RC0603FR-070RL",
+   "Manufacturer": {
+    "ParameterId": -1,
+    "ValueId": "13",
+    "Parameter": "Manufacturer",
+    "Value": "YAGEO"
+   },
+   "DigiKeyPartNumber": "311-0.0HRTR-ND",
+   "ProductStatus": "Active",
+   "UnitPrice": 0.00484,
+   "QuantityAvailable": 1078544,
+   "PrimaryDatasheet": "https://yageogroup.com/content/datasheet/asset/file/PYU-RC_GROUP_51_ROHS_L",
+   "ProductUrl": "https://www.digikey.com/en/products/detail/yageo/RC0603FR-070RL/1304008",
+   "ProductDescription": "RES 0 OHM JUMPER 1/10W 0603",
+   "DetailedDescription": "0 Ohms Jumper 0.1W, 1/10W Chip Resistor 0603 (1608 Metric) Moisture Resistant Thick Film",
+   "Family": {
+    "ParameterId": -2,
+    "ValueId": "52",
+    "Parameter": "Family",
+    "Value": "Chip Resistor - Surface Mount"
+   },
+   "Category": {
+    "ParameterId": -3,
+    "ValueId": "2",
+    "Parameter": "Category",
+    "Value": "Resistors"
+   },
+   "Series": {
+    "ParameterId": -5,
+    "ValueId": "81248",
+    "Parameter": "Series",
+    "Value": "RC_L"
+   },
+   "Parameters": [
+    {
+     "Parameter": "Packaging",
+     "Value": "Tape & Reel (TR)"
+    },
+    {
+     "Parameter": "Power (Watts)",
+     "Value": "0.1W, 1/10W"
+    },
+    {
+     "Parameter": "Tolerance",
+     "Value": "Jumper"
+    },
+    {
+     "Parameter": "Features",
+     "Value": "Moisture Resistant"
+    },
+    {
+     "Parameter": "Package / Case",
+     "Value": "0603 (1608 Metric)"
+    },
+    {
+     "Parameter": "Temperature Coefficient",
+     "Value": "-"
+    },
+    {
+     "Parameter": "Size / Dimension",
+     "Value": "0.063\" L x 0.031\" W (1.60mm x 0.80mm)"
+    },
+    {
+     "Parameter": "Composition",
+     "Value": "Thick Film"
+    },
+    {
+     "Parameter": "Operating Temperature",
+     "Value": "-55°C ~ 155°C"
+    },
+    {
+     "Parameter": "Number of Terminations",
+     "Value": "2"
+    },
+    {
+     "Parameter": "Supplier Device Package",
+     "Value": "0603"
+    },
+    {
+     "Parameter": "Height - Seated (Max)",
+     "Value": "0.022\" (0.55mm)"
+    },
+    {
+     "Parameter": "Failure Rate",
+     "Value": "-"
+    },
+    {
+     "Parameter": "Resistance",
+     "Value": "0 Ohms"
+    }
+   ]
+  }
+ },
+ "RC0603JR-070RL": {
+  "_fetch": {
+   "url": "https://api.digikey.com/Search/v3/Products/RC0603JR-070RL",
+   "fetched_at": "2026-12-10T00:24:52.429228+00:00",
+   "status": 200
+  },
+  "response": {
+   "ManufacturerPartNumber": "RC0603JR-070RL",
+   "Manufacturer": {
+    "ParameterId": -1,
+    "ValueId": "13",
+    "Parameter": "Manufacturer",
+    "Value": "YAGEO"
+   },
+   "DigiKeyPartNumber": "311-0.0GRTR-ND",
+   "ProductStatus": "Active",
+   "UnitPrice": 0.0043,
+   "QuantityAvailable": 6449526,
+   "PrimaryDatasheet": "https://yageogroup.com/content/datasheet/asset/file/PYU-RC_GROUP_51_ROHS_L",
+   "ProductUrl": "https://www.digikey.com/en/products/detail/yageo/RC0603JR-070RL/726675",
+   "ProductDescription": "RES 0 OHM JUMPER 1/10W 0603",
+   "DetailedDescription": "0 Ohms Jumper 0.1W, 1/10W Chip Resistor 0603 (1608 Metric) Moisture Resistant Thick Film",
+   "Family": {
+    "ParameterId": -2,
+    "ValueId": "52",
+    "Parameter": "Family",
+    "Value": "Chip Resistor - Surface Mount"
+   },
+   "Category": {
+    "ParameterId": -3,
+    "ValueId": "2",
+    "Parameter": "Category",
+    "Value": "Resistors"
+   },
+   "Series": {
+    "ParameterId": -5,
+    "ValueId": "81248",
+    "Parameter": "Series",
+    "Value": "RC_L"
+   },
+   "Parameters": [
+    {
+     "Parameter": "Packaging",
+     "Value": "Tape & Reel (TR)"
+    },
+    {
+     "Parameter": "Power (Watts)",
+     "Value": "0.1W, 1/10W"
+    },
+    {
+     "Parameter": "Tolerance",
+     "Value": "Jumper"
+    },
+    {
+     "Parameter": "Features",
+     "Value": "Moisture Resistant"
+    },
+    {
+     "Parameter": "Package / Case",
+     "Value": "0603 (1608 Metric)"
+    },
+    {
+     "Parameter": "Temperature Coefficient",
+     "Value": "-"
+    },
+    {
+     "Parameter": "Size / Dimension",
+     "Value": "0.063\" L x 0.031\" W (1.60mm x 0.80mm)"
+    },
+    {
+     "Parameter": "Composition",
+     "Value": "Thick Film"
+    },
+    {
+     "Parameter": "Operating Temperature",
+     "Value": "-55°C ~ 155°C"
+    },
+    {
+     "Parameter": "Number of Terminations",
+     "Value": "2"
+    },
+    {
+     "Parameter": "Supplier Device Package",
+     "Value": "0603"
+    },
+    {
+     "Parameter": "Height - Seated (Max)",
+     "Value": "0.022\" (0.55mm)"
+    },
+    {
+     "Parameter": "Failure Rate",
+     "Value": "-"
+    },
+    {
+     "Parameter": "Resistance",
+     "Value": "0 Ohms"
+    }
+   ]
+  }
+ }
+}

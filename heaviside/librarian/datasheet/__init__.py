@@ -10,6 +10,8 @@ individual submodules for the contract details:
 * :mod:`heaviside.librarian.datasheet.extract` — table → params extraction
 * :mod:`heaviside.librarian.datasheet.reader` — :class:`DatasheetReader`
   orchestrator (URL → params)
+* :mod:`heaviside.librarian.datasheet.jumper` — zero-ohm jumper ratings
+  (maximum resistance, rated current) read off the electrical table
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from heaviside.librarian.datasheet.extract import (
     match_param_name,
     pick_value_from_row,
 )
+from heaviside.librarian.datasheet.jumper import JumperRating, read_jumper_rating
 from heaviside.librarian.datasheet.patterns import (
     CATEGORY_PATTERNS,
     PARAM_UNITS,
@@ -61,6 +64,7 @@ __all__ = [
     "DatasheetParseError",
     "DatasheetReader",
     "IncompleteDatasheetError",
+    "JumperRating",
     "MissingDependencyError",
     "PdfCache",
     "enrich_from_datasheet",
@@ -75,4 +79,5 @@ __all__ = [
     "parse_dielectric_code",
     "parse_operating_temp_max_C",
     "pick_value_from_row",
+    "read_jumper_rating",
 ]

@@ -156,3 +156,62 @@ def test_classify_dk_product_taxonomy():
     assert classify_dk_product(cap) == "capacitor"
     ic = {"Category": {"Value": "Integrated Circuits (ICs)"}, "Family": {"Value": "Linear"}}
     assert classify_dk_product(ic) is None  # not a sourceable category → None
+
+
+# ---------------------------------------------------------------------------
+# A 0 ohm jumper: Digi-Key states neither maximum resistance nor rated current,
+# so the converter refuses it on electrical.maximumResistance and the librarian
+# reads both off the manufacturer datasheet, then converts again. The datasheet
+# read is mocked (no network); the real geometry reader is exercised in
+# test_fetcher_convert.py against the same YAGEO RC_L Table 2 fixture.
+# ---------------------------------------------------------------------------
+def _real_rc0603fr():
+    import json
+    from pathlib import Path
+
+    path = Path(__file__).parent.parent / "fixtures" / "digikey" / "jumper_payloads.json"
+    return json.loads(path.read_text())["RC0603FR-070RL"]["response"]
+
+
+def test_fetched_jumper_is_enriched_from_its_datasheet(monkeypatch):
+    from heaviside.librarian.datasheet.jumper import JumperRating
+    from heaviside.librarian.datasheet.reader import DatasheetReader
+
+    product = _real_rc0603fr()
+    asked = []
+
+    def fake_extract(self, url, *, mpn, force_download=False):
+        asked.append((url, mpn))
+        return JumperRating(
+            mpn=mpn, maximum_resistance=0.05, rated_current=1.0,
+            rated_current_temperature=None, source_url=url, retrieved_date="2026-12-10",
+            page=5, size_label="RC0603",
+            printed="RC0603: Jumper<50mΩ (maximum); Rated Current 1.0A",
+        )
+
+    monkeypatch.setattr(DatasheetReader, "extract_jumper_rating", fake_extract)
+    env, info = fetch_original_envelope(_FakeDK(product), "RC0603FR-070RL", "resistor")
+    assert env is not None and info == "resistors"
+    assert asked == [(product["PrimaryDatasheet"], "RC0603FR-070RL")]
+    di = env["resistor"]["manufacturerInfo"]["datasheetInfo"]
+    assert di["electrical"]["maximumResistance"] == 0.05
+    assert di["electrical"]["ratedCurrent"] == 1.0
+    assert "tolerance" not in di["electrical"]
+    # Digi-Key for the record, the datasheet for the two ratings it supplied.
+    assert [e["source"] for e in di["provenance"]] == ["distributor", "manufacturerDatasheet"]
+
+
+def test_fetched_jumper_whose_datasheet_lacks_the_ratings_is_dropped(monkeypatch):
+    from heaviside.librarian.datasheet.base import IncompleteDatasheetError
+    from heaviside.librarian.datasheet.reader import DatasheetReader
+
+    asked = []
+
+    def fake_extract(self, url, *, mpn, force_download=False):
+        asked.append(mpn)
+        raise IncompleteDatasheetError(mpn, "electrical.ratedCurrent")
+
+    monkeypatch.setattr(DatasheetReader, "extract_jumper_rating", fake_extract)
+    env, _reason = fetch_original_envelope(_FakeDK(_real_rc0603fr()), "RC0603FR-070RL", "resistor")
+    assert asked == ["RC0603FR-070RL"]  # the datasheet WAS consulted ...
+    assert env is None                  # ... and a datasheet without the ratings drops the part

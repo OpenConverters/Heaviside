@@ -28,6 +28,7 @@ from heaviside.librarian.datasheet.extract import (
     extract_required_params,
     extract_tables,
 )
+from heaviside.librarian.datasheet.jumper import JumperRating, read_jumper_rating
 
 __all__ = ["DatasheetReader"]
 
@@ -122,6 +123,27 @@ class DatasheetReader:
             mpn=mpn,
             require_section=require_section,
         )
+
+    # ------------------------------------------------------------------
+    # Zero-ohm jumper ratings
+    # ------------------------------------------------------------------
+
+    def extract_jumper_rating(
+        self,
+        url: str,
+        *,
+        mpn: str,
+        force_download: bool = False,
+    ) -> JumperRating:
+        """Download (or load from cache) and read a jumper's ratings.
+
+        A jumper's datasheet rates it by maximum resistance and rated current,
+        which RAS requires and distributors do not carry. Raises
+        :class:`IncompleteDatasheetError` naming the RAS field the datasheet
+        does not state; see :mod:`heaviside.librarian.datasheet.jumper`.
+        """
+        pdf_path = self.cache.fetch(url, force=force_download)
+        return read_jumper_rating(pdf_path, mpn=mpn, source_url=url)
 
     # ------------------------------------------------------------------
     # Path-based shortcut (skip cache entirely)

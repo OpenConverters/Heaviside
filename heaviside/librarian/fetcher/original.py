@@ -22,6 +22,8 @@ import logging
 from pathlib import Path
 from typing import Any, Callable
 
+from heaviside.librarian.fetcher.base import IncompleteSourceError
+
 logger = logging.getLogger(__name__)
 
 
@@ -35,7 +37,9 @@ def _inject_provenance(
     semiconductor.diode / capacitor / …) to the ``manufacturerInfo`` and sets the
     provenance on its ``datasheetInfo``.  Idempotent — never overwrites an
     existing trail.  ``source`` is ``"distributor"`` / ``"DigiKey"`` because that
-    is where the librarian retrieved the part."""
+    is where the librarian retrieved the part.  A trail the converter already
+    wrote (a jumper's datasheet-read ratings) is kept, and the Digi-Key entry
+    is added in front of it unless it already carries one."""
     entry = {
         "source": "distributor",
         "sourceName": "DigiKey",
@@ -50,7 +54,9 @@ def _inject_provenance(
         if isinstance(mi, dict):
             di = mi.get("datasheetInfo")
             if isinstance(di, dict):
-                di.setdefault("provenance", [entry])
+                trail = di.setdefault("provenance", [])
+                if not any(e.get("source") == "distributor" for e in trail):
+                    trail.insert(0, entry)
                 return True
         for value in obj.values():
             if isinstance(value, dict) and _walk(value):
@@ -356,6 +362,25 @@ def _converter_for(category: str) -> Callable[[dict[str, Any]], dict[str, Any] |
     return None
 
 
+def _convert_jumper_from_datasheet(product: dict[str, Any], mpn: str) -> dict[str, Any]:
+    """Convert a Digi-Key jumper after reading its ratings off its datasheet.
+
+    Raises whatever the datasheet layer raises (DatasheetDownloadError,
+    IncompleteDatasheetError, ...) when the ratings cannot be read.
+    """
+    from heaviside.librarian.datasheet.reader import DatasheetReader
+    from heaviside.librarian.fetcher import convert as C
+
+    url = str(product.get("PrimaryDatasheet") or "")
+    if not url:
+        raise IncompleteSourceError(
+            "digikey", mpn, "manufacturerInfo.datasheetUrl",
+            detail="a jumper's ratings are read from its datasheet, and Digi-Key links none",
+        )
+    rating = DatasheetReader().extract_jumper_rating(url, mpn=mpn)
+    return C.convert_digikey_to_tas_resistor(product, jumper_rating=rating)
+
+
 def _mpn_matches(product: dict[str, Any], mpn: str) -> bool:
     got = str(product.get("ManufacturerPartNumber") or "").strip().lower()
     return got == mpn.strip().lower()
@@ -417,6 +442,16 @@ def fetch_original_envelope(
 
     try:
         result = converter(product)
+    except IncompleteSourceError as exc:
+        if category != "resistor" or exc.missing_field != "electrical.maximumResistance":
+            return None, f"conversion failed: {exc}"
+        # A 0 ohm jumper: Digi-Key states neither its maximum resistance nor its
+        # rated current. Enrich from the manufacturer's datasheet and convert
+        # again; a datasheet that does not state them refuses the part.
+        try:
+            result = _convert_jumper_from_datasheet(product, mpn)
+        except Exception as exc2:
+            return None, f"conversion failed: {exc}; datasheet enrichment failed: {exc2}"
     except Exception as exc:
         return None, f"conversion failed: {exc}"
     # Some converters return (envelope, reason); normalise.

@@ -16,20 +16,29 @@ Covers:
 
 from __future__ import annotations
 
+import copy
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from heaviside.librarian import validate_component
+from heaviside.librarian.datasheet.base import IncompleteDatasheetError
+from heaviside.librarian.datasheet.jumper import (
+    JumperRating,
+    PageGeometry,
+    jumper_rating_from_pages,
+)
 from heaviside.librarian.fetcher.base import IncompleteSourceError
 from heaviside.librarian.fetcher.convert import (
     convert_digikey_to_tas_capacitor,
     convert_digikey_to_tas_diode,
     convert_digikey_to_tas_igbt,
+    convert_digikey_to_tas_magnetic,
     convert_digikey_to_tas_mosfet,
     convert_digikey_to_tas_resistor,
-    convert_digikey_to_tas_magnetic,
     convert_mouser_to_tas_capacitor,
     convert_mouser_to_tas_diode,
     convert_mouser_to_tas_igbt,
@@ -1015,13 +1024,50 @@ def test_mouser_capacitor_happy_path_validates() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Jumpers. A 0 ohm link has no tolerance — its spec is a maximum resistance —
-# so Digi-Key reports the tolerance parameter as the literal string "Jumper".
-# float() refused it and the librarian could not source ANY jumper from any
-# board. The catalogue's own 107 zero-ohm records answer what to record: the
-# tolerance their part number's code designates, which is what the vendors
-# publish (Yageo prints "F" on RC0402FR-070RL and means it).
+# Jumpers. A 0 ohm link has no tolerance — RAS specifies it by a maximum
+# resistance and a rated current, both required when resistance.nominal is 0 —
+# and Digi-Key states neither: its record says "Tolerance: Jumper". The values
+# are read off the manufacturer's datasheet (heaviside.librarian.datasheet.jumper)
+# and handed to the converter as ``jumper_rating``.
+#
+# Fixtures, both real:
+# * tests/fixtures/digikey/jumper_payloads.json — the Digi-Key v3 product
+#   records for RC0603FR-070RL and RC0603JR-070RL, fetched 2026-12-10
+#   (GET https://api.digikey.com/Search/v3/Products/<mpn>, HTTP 200), cut down
+#   to the fields the converter reads; ``_fetch`` keeps the fetch provenance.
+# * tests/fixtures/datasheets/yageo_rc_l_v14_table2_page5.json — the word
+#   geometry of Table 2 on page 5 of YAGEO's RC_L datasheet (Nov. 14, 2025
+#   V.14), fetched 2026-12-10 from the PrimaryDatasheet URL in those records;
+#   ``_provenance`` holds the URL, date and sha256. RC0603 (1/10 W row):
+#   Jumper<50mΩ, Rated Current 1.0A, Maximum Current 2.0A, no rated-current
+#   temperature printed.
 # ---------------------------------------------------------------------------
+_FIXTURES = Path(__file__).parent.parent / "fixtures"
+_YAGEO_RC_L_URL = "https://yageogroup.com/content/datasheet/asset/file/PYU-RC_GROUP_51_ROHS_L"
+
+
+def _real_jumper_digikey(mpn: str) -> dict[str, Any]:
+    records = json.loads((_FIXTURES / "digikey" / "jumper_payloads.json").read_text())
+    return copy.deepcopy(records[mpn]["response"])
+
+
+def _yageo_rc_l_table2_page5() -> PageGeometry:
+    raw = json.loads(
+        (_FIXTURES / "datasheets" / "yageo_rc_l_v14_table2_page5.json").read_text()
+    )
+    assert raw["_provenance"]["url"] == _YAGEO_RC_L_URL
+    return PageGeometry(number=raw["page"], words=tuple(raw["words"]), rules=tuple(raw["rules"]))
+
+
+def _rating(mpn: str, page: PageGeometry | None = None) -> JumperRating:
+    return jumper_rating_from_pages(
+        [page or _yageo_rc_l_table2_page5()],
+        mpn=mpn,
+        source_url=_YAGEO_RC_L_URL,
+        retrieved_date="2026-12-10",
+    )
+
+
 def _yageo_jumper_digikey(mpn: str = "RC0603FR-070RL") -> dict[str, Any]:
     return _vishay_resistor_digikey(
         ManufacturerPartNumber=mpn,
@@ -1037,22 +1083,89 @@ def _yageo_jumper_digikey(mpn: str = "RC0603FR-070RL") -> dict[str, Any]:
     )
 
 
-def test_digikey_jumper_takes_the_tolerance_its_part_number_names() -> None:
-    envelope = convert_digikey_to_tas_resistor(_yageo_jumper_digikey())
-    elec = envelope["resistor"]["manufacturerInfo"]["datasheetInfo"]["electrical"]
-    assert elec["resistance"]["nominal"] == 0.0
-    # F in RC0603*F*R-070RL, exactly as its 0402 sibling already in the catalogue
-    assert elec["tolerance"] == 0.01
-    validate_component("resistors", envelope)
-
-
-def test_digikey_jumper_j_code_reads_five_percent() -> None:
+@pytest.mark.parametrize("mpn", ["RC0603FR-070RL", "RC0603JR-070RL"])
+def test_digikey_jumper_takes_its_ratings_from_the_datasheet(mpn: str) -> None:
     envelope = convert_digikey_to_tas_resistor(
-        _yageo_jumper_digikey("RC0603JR-070RL")
+        _real_jumper_digikey(mpn), jumper_rating=_rating(mpn)
     )
-    elec = envelope["resistor"]["manufacturerInfo"]["datasheetInfo"]["electrical"]
-    assert elec["tolerance"] == 0.05   # matches the 90 J records in the catalogue
+    info = envelope["resistor"]["manufacturerInfo"]["datasheetInfo"]
+    elec = info["electrical"]
+    assert elec["resistance"] == {"nominal": 0.0}
+    # YAGEO RC_L V.14, Table 2, RC0603: "Jumper<50mΩ", "Rated Current 1.0A"
+    assert elec["maximumResistance"] == pytest.approx(0.050)
+    assert elec["ratedCurrent"] == pytest.approx(1.0)
+    # The datasheet prints no reference temperature for the jumper rating.
+    assert "ratedCurrentTemperature" not in elec
+    # A jumper has no tolerance: none is read from the F/J code, none written.
+    assert "tolerance" not in elec
+    # Digi-Key states 0.1 W and RAS allows it on a jumper; kept as stated.
+    assert elec["powerRating"] == pytest.approx(0.1)
+    (entry,) = info["provenance"]
+    assert entry["source"] == "manufacturerDatasheet"
+    assert entry["sourceUrl"] == _YAGEO_RC_L_URL
+    assert entry["verification"] == "valuesReadFromSource"
+    assert set(entry["fields"]) == {"electrical.maximumResistance", "electrical.ratedCurrent"}
     validate_component("resistors", envelope)
+
+
+def test_digikey_jumper_without_a_datasheet_rating_is_refused() -> None:
+    # The real Digi-Key record alone states no maximum resistance and no rated
+    # current, and nothing is inferred: the converter asks for the datasheet.
+    with pytest.raises(IncompleteSourceError) as excinfo:
+        convert_digikey_to_tas_resistor(_real_jumper_digikey("RC0603FR-070RL"))
+    assert type(excinfo.value) is IncompleteSourceError
+    assert excinfo.value.source == "digikey"
+    assert excinfo.value.missing_field == "electrical.maximumResistance"
+
+
+def test_datasheet_reader_picks_the_part_s_own_size_row() -> None:
+    page = _yageo_rc_l_table2_page5()
+    # Same table, other sizes: RC0201 is rated 0.5 A and RC0805 2.0 A, so a
+    # reader that drifted into a neighbouring row group would show here.
+    assert _rating("RC0603JR-070RL", page).size_label == "RC0603"
+    assert _rating("RC0201JR-070RL", page).rated_current == pytest.approx(0.5)
+    assert _rating("RC0805JR-070RL", page).rated_current == pytest.approx(2.0)
+
+
+def _without(page: PageGeometry, drop) -> PageGeometry:
+    return PageGeometry(
+        number=page.number,
+        words=tuple(w for w in page.words if not drop(w)),
+        rules=page.rules,
+    )
+
+
+def _in_rc0603_group(w: dict[str, Any]) -> bool:
+    # RC0603's row group on page 5 lies between the rules at top 401 and 539.
+    return 401 <= float(w["top"]) <= 539
+
+
+def test_a_jumper_whose_datasheet_states_no_maximum_resistance_is_refused() -> None:
+    page = _without(
+        _yageo_rc_l_table2_page5(),
+        lambda w: _in_rc0603_group(w) and w["text"].startswith("Jumper"),
+    )
+    with pytest.raises(IncompleteDatasheetError) as excinfo:
+        _rating("RC0603FR-070RL", page)
+    assert excinfo.value.source == "datasheet"
+    assert excinfo.value.missing_field == "electrical.maximumResistance"
+
+
+def test_a_jumper_whose_datasheet_states_no_rated_current_is_refused() -> None:
+    page = _without(
+        _yageo_rc_l_table2_page5(),
+        lambda w: _in_rc0603_group(w) and float(w["x0"]) >= 490,
+    )
+    with pytest.raises(IncompleteDatasheetError) as excinfo:
+        _rating("RC0603FR-070RL", page)
+    assert excinfo.value.source == "datasheet"
+    assert excinfo.value.missing_field == "electrical.ratedCurrent"
+
+
+def test_a_datasheet_without_the_part_s_size_row_is_refused() -> None:
+    with pytest.raises(IncompleteDatasheetError) as excinfo:
+        _rating("CRCW06030000Z0EA")
+    assert excinfo.value.missing_field == "electrical.maximumResistance"
 
 
 def test_a_jumper_whose_part_number_names_no_code_is_still_refused() -> None:

@@ -42,9 +42,12 @@ from __future__ import annotations
 
 import re
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from heaviside.librarian.fetcher.base import IncompleteSourceError
+
+if TYPE_CHECKING:  # import cycle: datasheet.base imports fetcher.base
+    from heaviside.librarian.datasheet.jumper import JumperRating
 
 # Distributor display name -> ISO 4217 currency it quotes in. The bumped PEAS
 # distributorsInfo[].cost is a currencyAmount ({value, currency}); Digi-Key and
@@ -1294,51 +1297,30 @@ def _resolve_resistor_technology(source: str, mpn: str, raw: str | None) -> str:
     )
 
 
-# A 0 ohm link is a jumper, and a jumper has no tolerance: its specification
-# is a MAXIMUM resistance (Yageo's 0603 is 50 mOhm), which is why Digi-Key
-# reports the tolerance parameter as the literal string "Jumper". The converter
-# called float() on it and refused the part, so the librarian could not source
-# ANY jumper from any board — and jumpers are everywhere.
+# A 0 ohm link is a jumper, and a jumper has no tolerance and no meaningful
+# power rating: RAS specifies it by a MAXIMUM resistance and a RATED CURRENT
+# (electrical.maximumResistance / electrical.ratedCurrent, required when
+# resistance.nominal is 0). Digi-Key carries neither — its record for
+# RC0603FR-070RL says "Tolerance: Jumper" and nothing more — so they are read
+# off the manufacturer's datasheet by
+# heaviside.librarian.datasheet.jumper and handed in as ``jumper_rating``.
+# Without one the converter refuses the jumper on
+# electrical.maximumResistance, which is the caller's cue to enrich from the
+# datasheet (fetcher.original does) or quarantine the part.
 #
-# The catalogue already answers the question. All 107 zero-ohm records in it
-# carry the tolerance their part number's own code designates (J -> 0.05 on 90
-# of them, F/K -> 0.01 on 17), because that is what the manufacturers publish:
-# Yageo prints "F" on RC0402FR-070RL and means it. Reading that code is reading
-# the manufacturer, not inventing a number — and it keeps a part sourced today
-# identical to its siblings scraped from Yageo's own API.
-#
-# Only ever consulted for a jumper whose distributor gave a non-numeric
-# tolerance. A normal resistor still needs a real one, and is still refused
-# without it.
-_MPN_TOLERANCE_CODE = {"B": 0.001, "C": 0.0025, "D": 0.005, "F": 0.01,
-                       "G": 0.02, "J": 0.05, "K": 0.10, "M": 0.20}
+# The part number's tolerance letter is NOT read as a jumper's tolerance. Yageo's
+# own RC_L ordering table says "for jumper ordering, use code of J", so the F in
+# RC0603FR-070RL names no 1 % of anything.
+_JUMPER_DATASHEET_FIELDS = ("electrical.maximumResistance", "electrical.ratedCurrent")
 
 
-def _jumper_tolerance_from_mpn(mpn: str) -> float | None:
-    """The tolerance letter a part number designates, or None if it names none.
-
-    Conservative on purpose: the letter must sit in the tolerance position of a
-    recognisable ordering code, immediately before the resistance field. A
-    wrong reading here would put a fabricated number on a real part.
-    """
-    # ...FR-070RL / ...JR-070RL / ...FK-070RL: <case><tol><packaging>-<value>
-    m = re.search(r"[0-9]([B-M])[A-Z]-\d", mpn.upper())
-    if not m:
-        return None
-    return _MPN_TOLERANCE_CODE.get(m.group(1))
-
-
-def _parse_tolerance(
-    source: str, mpn: str, raw: str | None, *, is_jumper: bool = False
-) -> float:
+def _parse_tolerance(source: str, mpn: str, raw: str | None) -> float:
     """Parse a Digi-Key/Mouser tolerance string into a unit-less fraction.
 
     Examples: ``"±1%"`` → 0.01, ``"5%"`` → 0.05, ``"0.1%"`` → 0.001.
     Raises :class:`IncompleteSourceError` on any other shape; Proteus
-    used to default to 0.05 silently here.
-
-    ``is_jumper`` (0 ohm) allows the one documented fallback: the tolerance
-    code the part number itself designates. See _jumper_tolerance_from_mpn.
+    used to default to 0.05 silently here. Never called for a jumper,
+    which has no tolerance.
     """
     if not raw or not isinstance(raw, str):
         raise IncompleteSourceError(
@@ -1351,19 +1333,6 @@ def _parse_tolerance(
     try:
         pct = float(cleaned)
     except ValueError as exc:
-        if is_jumper:
-            coded = _jumper_tolerance_from_mpn(mpn)
-            if coded is not None:
-                return coded
-            raise IncompleteSourceError(
-                source,
-                mpn,
-                "electrical.tolerance",
-                detail=(
-                    f"tolerance {raw!r} says this is a jumper, and its part "
-                    "number names no tolerance code to read one from"
-                ),
-            ) from exc
         raise IncompleteSourceError(
             source,
             mpn,
@@ -1379,6 +1348,47 @@ DIGIKEY_RESISTOR_PARAM_MAP: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+def _jumper_electrical(
+    source: str,
+    mpn: str,
+    params: dict[str, str],
+    rating: JumperRating | None,
+) -> dict[str, Any]:
+    """RAS electrical block for a 0 ohm jumper: no tolerance, datasheet ratings.
+
+    Refuses with :class:`IncompleteSourceError` on
+    ``electrical.maximumResistance`` when no datasheet rating was supplied —
+    the distributor states neither field, and nothing here invents them.
+    ``powerRating`` is kept only when the distributor states one: RAS allows
+    it on a jumper but does not require it.
+    """
+    if rating is None:
+        raise IncompleteSourceError(
+            source,
+            mpn,
+            "electrical.maximumResistance",
+            detail=(
+                "a 0 ohm jumper is rated by maximum resistance and rated current, "
+                "which the distributor does not state; read them from the datasheet"
+            ),
+        )
+    if rating.mpn.strip().upper() != mpn.strip().upper():
+        raise ValueError(f"jumper rating is for {rating.mpn!r}, not {mpn!r}")
+    electrical: dict[str, Any] = {
+        "resistance": {"nominal": 0.0},
+        "maximumResistance": rating.maximum_resistance,
+        "ratedCurrent": rating.rated_current,
+    }
+    if rating.rated_current_temperature is not None:
+        electrical["ratedCurrentTemperature"] = rating.rated_current_temperature
+    power = _extract_optional_numeric(
+        params=params, candidates=DIGIKEY_RESISTOR_PARAM_MAP["powerRating"]
+    )
+    if power is not None:
+        electrical["powerRating"] = power
+    return electrical
+
+
 def _build_resistor_envelope(
     *,
     source: str,
@@ -1388,6 +1398,7 @@ def _build_resistor_envelope(
     distributor_block: dict[str, Any],
     datasheet_url: str,
     status: str | None,
+    jumper_rating: JumperRating | None = None,
 ) -> dict[str, Any]:
     resistance = _extract_required_numeric(
         source=source,
@@ -1396,16 +1407,34 @@ def _build_resistor_envelope(
         field="resistance",
         candidates=DIGIKEY_RESISTOR_PARAM_MAP["resistance"],
     )
-    power = _extract_required_numeric(
-        source=source,
-        mpn=mpn,
-        params=params,
-        field="powerRating",
-        candidates=DIGIKEY_RESISTOR_PARAM_MAP["powerRating"],
-    )
-    tolerance = _parse_tolerance(
-        source, mpn, params.get("Tolerance"), is_jumper=(resistance == 0)
-    )
+    provenance: list[dict[str, Any]] = []
+    if resistance == 0:
+        electrical = _jumper_electrical(source, mpn, params, jumper_rating)
+        assert jumper_rating is not None  # _jumper_electrical refuses without one
+        filled = list(_JUMPER_DATASHEET_FIELDS)
+        if jumper_rating.rated_current_temperature is not None:
+            filled.append("electrical.ratedCurrentTemperature")
+        provenance.append(jumper_rating.provenance_entry(filled))
+    else:
+        if jumper_rating is not None:
+            raise ValueError(
+                f"{mpn}: a jumper rating was supplied for a {resistance} ohm resistor; "
+                "only a 0 ohm jumper is rated by maximum resistance and current"
+            )
+        electrical = {
+            # RAS resistance is a dimensionWithTolerance.
+            # Tolerance fraction goes in the scalar
+            # `tolerance` field, not nested into resistance.
+            "resistance": {"nominal": resistance},
+            "tolerance": _parse_tolerance(source, mpn, params.get("Tolerance")),
+            "powerRating": _extract_required_numeric(
+                source=source,
+                mpn=mpn,
+                params=params,
+                field="powerRating",
+                candidates=DIGIKEY_RESISTOR_PARAM_MAP["powerRating"],
+            ),
+        }
     case = params.get("Supplier Device Package") or params.get("Package / Case")
     if not case:
         raise IncompleteSourceError(
@@ -1428,14 +1457,8 @@ def _build_resistor_envelope(
                         "technology": technology,
                         "case": case,
                     },
-                    "electrical": {
-                        # RAS resistance is a dimensionWithTolerance.
-                        # Tolerance fraction goes in the scalar
-                        # `tolerance` field, not nested into resistance.
-                        "resistance": {"nominal": resistance},
-                        "tolerance": tolerance,
-                        "powerRating": power,
-                    },
+                    "electrical": electrical,
+                    **({"provenance": provenance} if provenance else {}),
                 },
             },
             "distributorsInfo": [distributor_block],
@@ -1447,6 +1470,7 @@ def convert_digikey_to_tas_resistor(
     product: dict[str, Any],
     *,
     distributor: str = "Digi-Key",
+    jumper_rating: JumperRating | None = None,
 ) -> dict[str, Any]:
     """Convert a Digi-Key resistor payload into a TAS ``{"resistor": {...}}``
     envelope.
@@ -1457,6 +1481,11 @@ def convert_digikey_to_tas_resistor(
     instead.  The hardcoded numbers in Proteus poisoned thermal and
     cost models with single-value plateaus that anyone reviewing the
     database treated as "real" datasheet content.
+
+    A 0 ohm jumper additionally needs ``jumper_rating`` — its maximum
+    resistance and rated current, read off the manufacturer's datasheet by
+    :meth:`heaviside.librarian.datasheet.DatasheetReader.extract_jumper_rating`.
+    Without it the jumper is refused on ``electrical.maximumResistance``.
     """
     source = "digikey"
     mpn = _mpn_or_raise(source, product)
@@ -1471,10 +1500,15 @@ def convert_digikey_to_tas_resistor(
         distributor_block=_digikey_distributor_block(source, mpn, product, distributor),
         datasheet_url=product.get("PrimaryDatasheet") or "",
         status=status,
+        jumper_rating=jumper_rating,
     )
 
 
-def convert_mouser_to_tas_resistor(product: dict[str, Any]) -> dict[str, Any]:
+def convert_mouser_to_tas_resistor(
+    product: dict[str, Any],
+    *,
+    jumper_rating: JumperRating | None = None,
+) -> dict[str, Any]:
     """Mouser counterpart of :func:`convert_digikey_to_tas_resistor`."""
     source = "mouser"
     mpn = _mpn_or_raise(source, product)
@@ -1488,6 +1522,7 @@ def convert_mouser_to_tas_resistor(product: dict[str, Any]) -> dict[str, Any]:
         distributor_block=_mouser_distributor_block(source, mpn, product),
         datasheet_url=product.get("DataSheetUrl") or "",
         status="production",
+        jumper_rating=jumper_rating,
     )
 
 
