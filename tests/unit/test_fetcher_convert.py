@@ -1172,7 +1172,9 @@ def test_a_jumper_whose_part_number_names_no_code_is_still_refused() -> None:
     # No invented number: if the ordering code says nothing, neither do we.
     with pytest.raises(IncompleteSourceError) as excinfo:
         convert_digikey_to_tas_resistor(_yageo_jumper_digikey("SHORTING-LINK-0603"))
-    assert "names no tolerance code" in str(excinfo.value)
+    assert type(excinfo.value) is IncompleteSourceError
+    assert excinfo.value.source == "digikey"
+    assert excinfo.value.missing_field == "electrical.maximumResistance"
 
 
 def test_a_real_resistor_still_needs_a_real_tolerance() -> None:
