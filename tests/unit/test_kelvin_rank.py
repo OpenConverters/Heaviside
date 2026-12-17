@@ -40,3 +40,45 @@ def test_summaries_carry_kelvins_rank_and_verdict() -> None:
         "A": {"status": "recommended", "grade": "drop_in"}, "B": {"status": "partial"}})
     assert s[0]["kelvin"] == {"rank": 1, "status": "recommended", "grade": "drop_in"}
     assert s[1]["kelvin"]["rank"] == 2
+
+
+# ── lifecycle_status: every Kelvin substitute carries its record's stated status ──
+
+def _inductor(mpn: str, **info) -> dict:
+    return {"magnetic": {"manufacturerInfo": {"reference": mpn, **info, "datasheetInfo": {
+        "electrical": {"inductance": 10e-6}}}}}
+
+
+def test_spec_carries_the_stated_lifecycle_status() -> None:
+    spec = kelvin_rank.kelvin_spec(_inductor("A", status="nrnd"), "magnetic", "0")
+    assert spec["lifecycle_status"] == kelvin_rank.LifecycleStatus.NRND
+
+
+def test_a_record_stating_no_status_is_null_not_production() -> None:
+    spec = kelvin_rank.kelvin_spec(_inductor("A"), "magnetic", "0")
+    assert "lifecycle_status" in spec and spec["lifecycle_status"] is None
+
+
+def test_a_status_outside_the_peas_enum_raises() -> None:
+    with pytest.raises(kelvin_rank.LifecycleStatusError):
+        kelvin_rank.kelvin_spec(_inductor("A", status="active"), "magnetic", "0")
+
+
+def test_an_envelope_without_manufacturer_info_raises() -> None:
+    with pytest.raises(kelvin_rank.LifecycleStatusError):
+        kelvin_rank.kelvin_spec({"magnetic": {}}, "magnetic", "0")
+
+
+def test_kelvin_cross_reference_accepts_kelvin_spec_substitutes() -> None:
+    # Kelvin's cross_reference refuses a substitute with no lifecycle_status key; the
+    # specs Heaviside builds must pass, and Kelvin must read the stated status from them.
+    import PyKelvin
+
+    original = kelvin_rank.kelvin_spec(_inductor("ORIG", status="production"), "magnetic")
+    subs = [kelvin_rank.kelvin_spec(_inductor("LIVE", status="production"), "magnetic", "0"),
+            kelvin_rank.kelvin_spec(_inductor("GONE", status="obsolete"), "magnetic", "1"),
+            kelvin_rank.kelvin_spec(_inductor("UNSTATED"), "magnetic", "2")]
+    result = PyKelvin.cross_reference("magnetic", original, subs, {"original_verified": True})
+    lifecycle = {c["mpn"]: next(p["verdict"] for p in c["params"] if p["name"] == "lifecycle")
+                 for c in result["candidates"] if any(p["name"] == "lifecycle" for p in c["params"])}
+    assert lifecycle == {"GONE": "fail", "UNSTATED": "unverified"}

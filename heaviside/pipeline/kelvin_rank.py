@@ -17,6 +17,7 @@ only into the flat summaries the decision model reads.
 from __future__ import annotations
 
 import logging
+from enum import StrEnum
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,50 @@ VERDICT_FIELDS = ("status", "grade", "penalty", "params", "notes", "reason", "fo
                   "direction")
 
 
+class LifecycleStatus(StrEnum):
+    """PEAS ``manufacturerInfo.status``: a part's production status as its manufacturer states it."""
+
+    PRODUCTION = "production"
+    PROTOTYPE = "prototype"
+    NRND = "nrnd"
+    OBSOLETE = "obsolete"
+    PREVIEW = "preview"
+    LAST_TIME_BUY = "lastTimeBuy"
+
+
+class LifecycleStatusError(ValueError):
+    """A catalogue envelope whose lifecycle status cannot be read: it has no
+    ``manufacturerInfo`` record, or it states a status outside the PEAS enum."""
+
+
+def lifecycle_status(env: dict[str, Any], category: str) -> LifecycleStatus | None:
+    """The envelope's ``manufacturerInfo.status``; ``None`` when the record states none.
+
+    Kelvin's ``cross_reference`` requires the ``lifecycle_status`` key on every
+    substitute: the stated status, or null when the record states none (Kelvin
+    grades that UNVERIFIED, "status not stated"). ``None`` is therefore what the
+    record says, not a stand-in. An envelope with no ``manufacturerInfo`` record
+    at all, or with a status outside the PEAS enum, raises: nothing is assumed.
+    """
+    from heaviside.pipeline.crossref_pipeline import _category_record, _envelope_reference
+
+    record = _category_record(env, category)
+    info = record.get("manufacturerInfo") if isinstance(record, dict) else None
+    if not isinstance(info, dict):
+        raise LifecycleStatusError(
+            f"{category} envelope {_envelope_reference(env, category) or '(no MPN)'!r} has no "
+            f"manufacturerInfo record, so its lifecycle status cannot be read")
+    if "status" not in info:
+        return None
+    try:
+        return LifecycleStatus(info["status"])
+    except ValueError:
+        raise LifecycleStatusError(
+            f"{category} envelope {_envelope_reference(env, category) or '(no MPN)'!r} states "
+            f"manufacturerInfo.status {info['status']!r}, which is not a PEAS status "
+            f"({', '.join(s.value for s in LifecycleStatus)})") from None
+
+
 def _scalar(v: Any) -> Any:
     """A spec value as Kelvin reads it: dimension dicts resolved to nominal."""
     if isinstance(v, dict) and set(v) & {"nominal", "minimum", "maximum"}:
@@ -46,7 +91,8 @@ def _scalar(v: Any) -> Any:
 
 
 def kelvin_spec(env: dict[str, Any], category: str, key: str | None = None) -> dict[str, Any]:
-    """Flat SI spec dict for one TAS envelope (Kelvin's candidate/original shape)."""
+    """Flat SI spec dict for one TAS envelope (Kelvin's candidate/original shape),
+    with the record's ``lifecycle_status`` (see :func:`lifecycle_status`)."""
     from heaviside.pipeline.crossref_pipeline import (
         _extract_dimensions,
         _extract_value,
@@ -69,6 +115,8 @@ def kelvin_spec(env: dict[str, Any], category: str, key: str | None = None) -> d
         spec["length_m"], spec["width_m"] = dims[0], dims[1]
         if dims[2]:
             spec["height_m"] = dims[2]
+    status = lifecycle_status(env, category)
+    spec["lifecycle_status"] = status.value if status is not None else None
     if key is not None:
         spec["_key"] = key
     return spec
