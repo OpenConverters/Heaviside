@@ -63,6 +63,10 @@ from typing import Any
 from heaviside.librarian import safe_access as _sa
 from heaviside.librarian.physics_validator import PhysicsFinding
 from heaviside.librarian.safe_access import LibrarianError
+from heaviside.pipeline.value_parse import resolve_dimensional_value
+
+#: Keys of a PEAS ``dimensionWithTolerance`` that carry a value.
+_DIMENSION_BOUNDS: tuple[str, ...] = ("nominal", "minimum", "maximum")
 
 __all__ = [
     "AUDITABLE_CATEGORIES",
@@ -505,9 +509,14 @@ def _extract_electrical(component: dict[str, Any], category: str) -> dict[str, A
       ``thermal.junctionTemperatureMax`` into ``electrical`` so the
       pipeline's flat lookup works uniformly.
     * Flattens ``dimensionWithTolerance``-style ``{minimum, nominal,
-      maximum}`` objects to a scalar (prefer ``nominal``, then
-      ``minimum``, then ``maximum``) — the pipeline does the same
-      reduction at read time.
+      maximum}`` objects to a scalar with the shared resolver
+      (:func:`heaviside.pipeline.value_parse.resolve_dimensional_value`,
+      mirroring ``PEAS::resolve_dimensional_values``: nominal, then the
+      mid-point of minimum and maximum, then maximum, then minimum). This
+      covers CAS ``dissipationFactor``, which is a dimensionWithTolerance
+      since CAS a69220b: a typical value in ``nominal`` or a printed limit
+      in ``maximum`` alone. A dimension carrying none of the three bounds
+      becomes ``None`` and is reported as :attr:`FieldStatus.NULL`.
     """
     body = _unwrap(component, category)
     ds = (
@@ -530,12 +539,13 @@ def _extract_electrical(component: dict[str, Any], category: str) -> dict[str, A
 
     for k, v in list(elec.items()):
         if isinstance(v, dict):
-            scalar = v.get("nominal")
-            if scalar is None:
-                scalar = v.get("minimum")
-            if scalar is None:
-                scalar = v.get("maximum")
-            elec[k] = scalar
+            if not any(v.get(bound) is not None for bound in _DIMENSION_BOUNDS):
+                # A dimension that states no value at all is an empty field:
+                # report it as NULL (a gap the librarian repairs) instead of
+                # aborting the whole category audit on one malformed row.
+                elec[k] = None
+            else:
+                elec[k] = resolve_dimensional_value(v)
     return elec
 
 

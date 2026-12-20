@@ -46,6 +46,7 @@ from heaviside.librarian.datasheet.base import (
     MissingDependencyError,
 )
 from heaviside.librarian.datasheet.patterns import (
+    CAPACITOR_QUALITY_FACTOR_PATTERNS,
     CATEGORY_PATTERNS,
     REQUIRED_BY_CATEGORY,
 )
@@ -54,10 +55,12 @@ from heaviside.librarian.fetcher.convert import parse_si_value
 __all__ = [
     "ELECTRICAL_SECTION_HEADERS",
     "SECTION_TERMINATORS",
+    "column_qualifiers",
     "extract_params",
     "extract_tables",
     "filter_electrical_tables",
     "match_param_name",
+    "pick_dissipation_factor_from_row",
     "pick_value_from_row",
 ]
 
@@ -95,6 +98,15 @@ SECTION_TERMINATORS: tuple[str, ...] = (
 # Type alias for pdfplumber's table shape: list of rows, each row
 # is a list of cells, each cell is str or None.
 Table = list[list[str | None]]
+
+#: One extracted parameter: a float in SI base units, or (for the CAS
+#: ``dissipationFactor``) a PEAS dimensionWithTolerance such as
+#: ``{"nominal": 0.025}`` or ``{"maximum": 0.1}``.
+ParamValue = float | dict[str, float]
+
+#: Key under which a capacitor "Q" row is reported (as DF = 1/Q).
+DISSIPATION_FACTOR_KEY = "dissipationFactor"
+_QUALITY_FACTOR_KEY = "_qualityFactor"
 
 
 # Cell text that is purely a symbol column (e.g. "VDS", "RDS(ON)")
@@ -242,6 +254,14 @@ def match_param_name(cell_text: str, category: str) -> str | None:
     return None
 
 
+def _match_quality_factor(cell_text: str) -> bool:
+    """True when a capacitor parameter cell names the quality factor Q."""
+    stripped = cell_text.strip()
+    return any(
+        re.search(pattern, stripped, re.IGNORECASE) for pattern in CAPACITOR_QUALITY_FACTOR_PATTERNS
+    )
+
+
 def _is_symbol_cell(text: str) -> bool:
     stripped = text.replace("\n", "").strip()
     if not stripped or len(stripped) > 20:
@@ -308,6 +328,151 @@ def pick_value_from_row(row: Sequence[str | None], param_key: str) -> float:
     )
 
 
+# Column headers of a Min / Typ / Max table, mapped onto the
+# dimensionWithTolerance bound they fill.
+_COLUMN_QUALIFIERS: dict[str, str] = {
+    "min": "minimum",
+    "min.": "minimum",
+    "minimum": "minimum",
+    "typ": "nominal",
+    "typ.": "nominal",
+    "typical": "nominal",
+    "nom": "nominal",
+    "nom.": "nominal",
+    "nominal": "nominal",
+    "max": "maximum",
+    "max.": "maximum",
+    "maximum": "maximum",
+}
+
+_INLINE_MAX_RE = re.compile(r"\bmax(?:imum)?\b\.?|≤|<=|<", re.IGNORECASE)
+_INLINE_MIN_RE = re.compile(r"\bmin(?:imum)?\b\.?|≥|>=|>", re.IGNORECASE)
+_INLINE_TYP_RE = re.compile(r"\btyp(?:ical)?\b\.?|\bnom(?:inal)?\b\.?", re.IGNORECASE)
+_PLAIN_NUMBER_RE = re.compile(r"[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?")
+_NAME_MAX_RE = re.compile(r"\(\s*max(?:imum)?\.?\s*\)", re.IGNORECASE)
+_NAME_MIN_RE = re.compile(r"\(\s*min(?:imum)?\.?\s*\)", re.IGNORECASE)
+
+# DF = 1/Q, so each Q bound fills the opposite DF bound.
+_Q_TO_DF_BOUND: dict[str, str] = {
+    "minimum": "maximum",
+    "maximum": "minimum",
+    "nominal": "nominal",
+}
+
+
+def column_qualifiers(table: Sequence[Sequence[str | None]]) -> dict[int, str]:
+    """Map column index → dimensionWithTolerance bound from the first row of
+    ``table`` that carries Min / Typ / Max headers. Empty when none does."""
+    for row in table:
+        found: dict[int, str] = {}
+        for index, cell in enumerate(row):
+            if cell is None:
+                continue
+            bound = _COLUMN_QUALIFIERS.get(str(cell).strip().lower())
+            if bound is not None:
+                found[index] = bound
+        if found:
+            return found
+    return {}
+
+
+def _inline_bound(text: str) -> str | None:
+    if _INLINE_MAX_RE.search(text):
+        return "maximum"
+    if _INLINE_MIN_RE.search(text):
+        return "minimum"
+    if _INLINE_TYP_RE.search(text):
+        return "nominal"
+    return None
+
+
+def pick_dissipation_factor_from_row(
+    row: Sequence[str | None],
+    *,
+    qualifiers: dict[int, str] | None = None,
+    quality_factor: bool = False,
+) -> dict[str, float]:
+    """Read a dissipation-factor (or quality-factor) table row into a CAS
+    ``dissipationFactor`` dimensionWithTolerance.
+
+    The bound each number fills comes from, in order: a qualifier written
+    next to it ("2.5 % max", "<= 0.1", "Q >= 1000"); the Min / Typ / Max
+    column it sits in (``qualifiers``, from :func:`column_qualifiers`); a
+    "(max)" / "(min)" in the parameter name. A number with none of these is
+    the only, unqualified value the sheet states and goes in ``nominal``, as
+    the CAS schema defines. A value written with ``%`` (in the cell, the
+    row's unit column or the parameter name) is divided by 100.
+
+    With ``quality_factor=True`` the row states Q: each value becomes
+    DF = 1/Q and fills the opposite bound (a printed Q minimum is a DF
+    maximum). With column qualifiers only the Min / Typ / Max cells are
+    read; without them only the first number is read, as
+    :func:`pick_value_from_row` does.
+
+    Raises
+    ------
+    ValueError
+        No numeric value; two different values for the same bound; a
+        non-positive Q; or a Q written as a percentage.
+    """
+    cells = list(row)
+    if len(cells) < 2:
+        raise ValueError("row has fewer than 2 cells; no value column")
+    name = str(cells[0] or "")
+    other_text = [str(c).strip() for c in cells[1:] if c is not None]
+    percent = "%" in name or any(text == "%" for text in other_text)
+    name_bound = (
+        "maximum" if _NAME_MAX_RE.search(name) else "minimum" if _NAME_MIN_RE.search(name) else None
+    )
+    cols = qualifiers or {}
+
+    result: dict[str, float] = {}
+    skip_next_symbol = True
+    for index, cell in enumerate(cells[1:], start=1):
+        if cell is None:
+            continue
+        if cols and index not in cols:
+            # A Min / Typ / Max table: only those columns hold the value;
+            # the others are symbol, test conditions ("120 Hz") or unit.
+            continue
+        text = str(cell).strip()
+        if not text:
+            continue
+        if skip_next_symbol and _is_symbol_cell(text) and not _PLAIN_NUMBER_RE.search(text):
+            skip_next_symbol = False
+            continue
+        skip_next_symbol = False
+        for line in text.split("\n"):
+            line = _strip_annotations(line).strip()
+            number = _PLAIN_NUMBER_RE.search(line)
+            if not line or number is None:
+                continue
+            value = float(number.group(0))
+            bound = _inline_bound(line) or cols.get(index) or name_bound or "nominal"
+            line_percent = percent or "%" in line
+            if quality_factor:
+                if line_percent:
+                    raise ValueError(f"quality factor written as a percentage: {line!r}")
+                if value <= 0:
+                    raise ValueError(f"non-positive quality factor: {line!r}")
+                value = 1.0 / value
+                bound = _Q_TO_DF_BOUND[bound]
+            elif line_percent:
+                value = value / 100.0
+            if bound in result and result[bound] != value:
+                raise ValueError(
+                    f"two {bound} dissipation-factor values in one row: "
+                    f"{result[bound]!r} and {value!r}; cells={other_text}"
+                )
+            result[bound] = value
+            if not cols:
+                return result
+            break
+    if not result:
+        raise ValueError(f"no parseable dissipation-factor value in row: cells={other_text}")
+    return result
+
+
 def _strip_annotations(text: str) -> str:
     """Remove footnote markers and bracketed notes.
 
@@ -331,7 +496,7 @@ def extract_params(
     *,
     category: str,
     require_section: bool = True,
-) -> dict[str, float]:
+) -> dict[str, ParamValue]:
     """Walk ``tables`` and return ``{param_key: value}`` for
     everything recognised.
 
@@ -351,9 +516,11 @@ def extract_params(
 
     Returns
     -------
-    dict[str, float]
+    dict[str, ParamValue]
         Parameters found, keyed by the standardised names from
-        :mod:`heaviside.librarian.datasheet.patterns`.  May be
+        :mod:`heaviside.librarian.datasheet.patterns`. Every value is a
+        float except ``dissipationFactor``, which is a CAS
+        dimensionWithTolerance (``{"nominal": x}`` / ``{"maximum": x}``).  May be
         sparse — does *not* raise when required fields are absent;
         that's :func:`extract_required_params`'s job.
     """
@@ -369,8 +536,9 @@ def extract_params(
             "table (not recommended)"
         )
 
-    found: dict[str, float] = {}
+    found: dict[str, ParamValue] = {}
     for table in selected:
+        qualifiers = column_qualifiers(table) if category == "capacitors" else {}
         for row in table:
             if not row:
                 continue
@@ -383,17 +551,30 @@ def extract_params(
             if _looks_like_merged_section_banner(name_cell):
                 continue
             key = match_param_name(name_cell, category)
+            if key is None and category == "capacitors" and _match_quality_factor(name_cell):
+                key = _QUALITY_FACTOR_KEY
             if key is None:
                 continue
+            out_key = DISSIPATION_FACTOR_KEY if key == _QUALITY_FACTOR_KEY else key
             # First-occurrence-wins: a static-characteristics row
             # outranks a dynamic-section row with the same name.
-            if key in found:
+            if out_key in found:
                 continue
+            value: ParamValue
             try:
-                value = pick_value_from_row(row, key)
+                if out_key == DISSIPATION_FACTOR_KEY:
+                    # CAS dissipationFactor is a dimensionWithTolerance:
+                    # {nominal} for a typical value, {maximum} for a limit.
+                    value = pick_dissipation_factor_from_row(
+                        row,
+                        qualifiers=qualifiers,
+                        quality_factor=key == _QUALITY_FACTOR_KEY,
+                    )
+                else:
+                    value = pick_value_from_row(row, key)
             except ValueError:
                 continue
-            found[key] = value
+            found[out_key] = value
     return found
 
 
@@ -403,7 +584,7 @@ def extract_required_params(
     category: str,
     mpn: str,
     require_section: bool = True,
-) -> dict[str, float]:
+) -> dict[str, ParamValue]:
     """Same as :func:`extract_params` but raises
     :class:`IncompleteDatasheetError` if any field in
     :data:`REQUIRED_BY_CATEGORY[category]` is missing.

@@ -57,8 +57,12 @@ knowledge file before objecting.
    is the marker.
 6. Diodes / IGBTs nested under a `semiconductor` envelope before
    the discriminator — that is the v2 layout.
-7. Capacitor `dissipationFactor` stored as a fraction (0.025 = 2.5%).
-   A DF of 2.5 would mean 250 %.
+7. Capacitor `dissipationFactor` stored as a fraction (0.025 = 2.5%)
+   inside a dimensionWithTolerance: `{"nominal": 0.025}` for a typical
+   value, `{"maximum": 0.1}` alone for a limit the sheet prints
+   ("tan δ ≤ 0.1", a class-1 "Q ≥ 1000" read as `{"maximum": 0.001}`).
+   A DF of 2.5 would mean 250 %. A bare number is the old shape and no
+   longer schema-valid.
 
 ## What you audit
 
@@ -118,8 +122,8 @@ a failure list.
 - Film ESR 1–50 mΩ.
 - 10 µF / 100 V MLCC in 0402 → physically impossible.
 - 100 µF / 50 V electrolytic with ESR < 1 mΩ → impossible.
-- `dissipationFactor > 0.5` → almost certainly stored as percent
-  instead of fraction.
+- `dissipationFactor` bound (`nominal` or `maximum`) > 0.5 → almost
+  certainly stored as percent instead of fraction.
 
 **Magnetics:**
 - Inductance in H, not µH. DCR in mΩ to Ω range, not kΩ.

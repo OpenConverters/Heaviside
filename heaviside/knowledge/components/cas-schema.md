@@ -88,7 +88,9 @@ In the TAS database, capacitors use a **flat structure** -- no `"capacitor"` wra
   "ratedVoltage": 50,       // V -- max DC voltage
 
   // LOSS / ESR
-  "dissipationFactor": 0.12,        // ratio (NOT percent) -- tan(delta)
+  "dissipationFactor": {            // ratio (NOT percent) -- tan(delta), dimensionWithTolerance
+    "maximum": 0.12                 // a printed limit ("tan d <= 0.12") goes in maximum;
+  },                                // a typical value goes in nominal
   "dissipationFactorFrequency": 120, // Hz -- frequency for DF measurement
   "esr": 0.034,                     // Ohm -- ESR at esrFrequency
   "esrFrequency": 100000,           // Hz -- ESR measurement frequency

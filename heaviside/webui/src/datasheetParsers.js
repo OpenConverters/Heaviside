@@ -177,7 +177,7 @@ function parseCap(env) {
       { title: 'Electrical Characteristics', rows: [
         { param: 'Capacitance',           sym: 'C',     mtm: minTypMax(el.capacitance), unit: 'F' },
         { param: 'Rated Voltage (DC)',    sym: 'V_R',   mtm: [null, el.ratedVoltage ?? el.voltageRatedDcMax, null], unit: 'V' },
-        { param: 'Dissipation Factor',    sym: 'tan δ', mtm: [null, el.dissipationFactor, null], unit: '', note: el.dissipationFactorFrequency ? `@ ${fmtU(el.dissipationFactorFrequency, 'Hz')}` : null },
+        { param: 'Dissipation Factor',    sym: 'tan δ', mtm: minTypMax(el.dissipationFactor), unit: '', note: el.dissipationFactorFrequency ? `@ ${fmtU(el.dissipationFactorFrequency, 'Hz')}` : null },
         { param: 'ESR',                   sym: 'ESR',   mtm: [null, el.esr, null], unit: 'Ω', note: el.esrFrequency ? `@ ${fmtU(el.esrFrequency, 'Hz')}` : null },
         { param: 'Ripple Current',        sym: 'I_R',   mtm: [null, el.rippleCurrent, null], unit: 'A', note: el.rippleCurrentFrequency ? `@ ${fmtU(el.rippleCurrentFrequency, 'Hz')}, ${el.rippleCurrentTemperature}°C` : null },
         { param: 'Leakage Current',       sym: 'I_L',   mtm: [null, el.leakageCurrent, null], unit: 'A' },

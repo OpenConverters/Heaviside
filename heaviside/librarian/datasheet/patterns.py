@@ -35,6 +35,7 @@ a similar regex approach; we keep it and tighten the failure path
 from __future__ import annotations
 
 __all__ = [
+    "CAPACITOR_QUALITY_FACTOR_PATTERNS",
     "CATEGORY_PATTERNS",
     "PARAM_UNITS",
     "REQUIRED_BY_CATEGORY",
@@ -209,12 +210,24 @@ _CAPACITOR_PATTERNS: dict[str, list[str]] = {
         r"Leakage\s+Current",
         r"\bILC\b",
     ],
+    # Extracted as a CAS dimensionWithTolerance, not a float: see
+    # :func:`heaviside.librarian.datasheet.extract.pick_dissipation_factor_from_row`.
     "dissipationFactor": [
         r"Dissipation\s+Factor",
-        r"\btan\s*\xce\xb4\b",  # tan δ
+        r"\btan\s*δ",  # tan δ (Greek small delta, U+03B4)
         r"\bDF\b",
     ],
 }
+
+
+#: Capacitor rows that state the quality factor Q instead of the dissipation
+#: factor (class-1 ceramics: "Q >= 1000"). DF = 1/Q, so a printed Q minimum
+#: is a DF maximum. Tested only when no ``dissipationFactor`` pattern matched.
+CAPACITOR_QUALITY_FACTOR_PATTERNS: list[str] = [
+    r"Quality\s+Factor",
+    r"^Q$",
+    r"^Q\s*\(",
+]
 
 
 _RESISTOR_PATTERNS: dict[str, list[str]] = {
@@ -353,6 +366,7 @@ PARAM_UNITS: dict[str, str] = {
     "turnOffEnergy": "J",
     # Dimensionless
     "tolerance": "",
+    # Fraction (0.025 = 2.5 %); the value is a dimensionWithTolerance.
     "dissipationFactor": "",
     "temperatureCoefficient": "ppm/K",
 }

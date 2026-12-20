@@ -24,6 +24,7 @@ import httpx
 
 from heaviside.librarian.datasheet.cache import PdfCache
 from heaviside.librarian.datasheet.extract import (
+    ParamValue,
     extract_params,
     extract_required_params,
     extract_tables,
@@ -78,7 +79,7 @@ class DatasheetReader:
         category: str,
         force_download: bool = False,
         require_section: bool = True,
-    ) -> dict[str, float]:
+    ) -> dict[str, ParamValue]:
         """Download (or load from cache), parse, and return params.
 
         Returns a possibly-sparse dict.  Does *not* raise on missing
@@ -104,7 +105,7 @@ class DatasheetReader:
         mpn: str,
         force_download: bool = False,
         require_section: bool = True,
-    ) -> dict[str, float]:
+    ) -> dict[str, ParamValue]:
         """Like :meth:`extract` but raises
         :class:`IncompleteDatasheetError` when a schema-required
         field is missing for ``category``.
@@ -155,7 +156,7 @@ class DatasheetReader:
         *,
         category: str,
         require_section: bool = True,
-    ) -> dict[str, float]:
+    ) -> dict[str, ParamValue]:
         """Bypass the cache and read an already-local PDF directly.
 
         Useful for offline reprocessing of a corpus that has already
