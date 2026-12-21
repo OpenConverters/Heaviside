@@ -195,8 +195,16 @@ def test_auditor_zero_dimension_is_zero() -> None:
     assert _df_gaps({"maximum": 0.0})["dissipationFactor"] == au.FieldStatus.ZERO
 
 
-def test_auditor_empty_dimension_is_null() -> None:
-    assert _df_gaps({"excludeMaximum": True})["dissipationFactor"] == au.FieldStatus.NULL
+@pytest.mark.parametrize("df", [{"excludeMaximum": True}, {}, {"nominal": None}])
+def test_auditor_empty_dimension_raises_naming_the_part(df: dict[str, Any]) -> None:
+    # Alf ruling 193 (2026-12-21): no fallback to a NULL gap; a typed error
+    # carrying the part and the field.
+    with pytest.raises(au.DimensionWithoutValueError) as exc:
+        au.audit_component(_capacitor(df), "capacitors")
+    assert exc.value.mpn == "TC1"
+    assert exc.value.field == "dissipationFactor"
+    assert exc.value.category == "capacitors"
+    assert "TC1" in str(exc.value)
 
 
 def test_auditor_resolves_dimension_with_shared_rule() -> None:

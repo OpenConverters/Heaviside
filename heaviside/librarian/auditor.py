@@ -68,6 +68,29 @@ from heaviside.pipeline.value_parse import resolve_dimensional_value
 #: Keys of a PEAS ``dimensionWithTolerance`` that carry a value.
 _DIMENSION_BOUNDS: tuple[str, ...] = ("nominal", "minimum", "maximum")
 
+#: Electrical fields that are a PEAS ``dimensionWithTolerance`` and must carry a
+#: value when present (Alf ruling 193, 2026-12-21: a dissipationFactor with no
+#: nominal, minimum or maximum throws, it is not reported as a gap).
+_DIMENSION_FIELDS_REQUIRING_A_VALUE: frozenset[str] = frozenset({"dissipationFactor"})
+
+
+class DimensionWithoutValueError(LibrarianError):
+    """A ``dimensionWithTolerance`` field states none of nominal/minimum/maximum.
+
+    Typed so callers decide on the exception class and its ``mpn`` / ``field``
+    attributes, never on the message text.
+    """
+
+    def __init__(self, mpn: str, category: str, field: str, value: dict[str, Any]) -> None:
+        self.mpn = mpn
+        self.category = category
+        self.field = field
+        self.value = value
+        super().__init__(
+            f"{category} part {mpn}: electrical.{field} is a dimensionWithTolerance "
+            f"with no nominal, minimum or maximum ({value!r})"
+        )
+
 __all__ = [
     "AUDITABLE_CATEGORIES",
     "CRITICAL_PARAMS",
@@ -75,6 +98,7 @@ __all__ = [
     "CategoryAudit",
     "ComponentAudit",
     "CorruptLine",
+    "DimensionWithoutValueError",
     "FieldGap",
     "FieldStatus",
     "audit_all",
@@ -515,8 +539,11 @@ def _extract_electrical(component: dict[str, Any], category: str) -> dict[str, A
       mid-point of minimum and maximum, then maximum, then minimum). This
       covers CAS ``dissipationFactor``, which is a dimensionWithTolerance
       since CAS a69220b: a typical value in ``nominal`` or a printed limit
-      in ``maximum`` alone. A dimension carrying none of the three bounds
-      becomes ``None`` and is reported as :attr:`FieldStatus.NULL`.
+      in ``maximum`` alone. A ``dissipationFactor`` carrying none of the three
+      bounds raises :class:`DimensionWithoutValueError` naming the part (Alf
+      ruling 193: no fallback to a NULL gap). Any other object carrying none of
+      them (curve objects such as ``esrPoints``, test-condition blocks) becomes
+      ``None`` as before.
     """
     body = _unwrap(component, category)
     ds = (
@@ -540,9 +567,10 @@ def _extract_electrical(component: dict[str, Any], category: str) -> dict[str, A
     for k, v in list(elec.items()):
         if isinstance(v, dict):
             if not any(v.get(bound) is not None for bound in _DIMENSION_BOUNDS):
-                # A dimension that states no value at all is an empty field:
-                # report it as NULL (a gap the librarian repairs) instead of
-                # aborting the whole category audit on one malformed row.
+                if k in _DIMENSION_FIELDS_REQUIRING_A_VALUE:
+                    raise DimensionWithoutValueError(
+                        _get_mpn(component, category), category, k, v
+                    )
                 elec[k] = None
             else:
                 elec[k] = resolve_dimensional_value(v)
