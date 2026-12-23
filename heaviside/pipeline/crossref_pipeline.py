@@ -46,6 +46,9 @@ from heaviside.pipeline.case_dimensions import resolve_dimensions
 # The one dimensionWithTolerance resolver, mirroring PEAS::resolve_dimensional_values
 # — never hand-read nominal/minimum/maximum (CLAUDE.md).
 from heaviside.report.model import _resolve as resolve_dimensional_value
+from heaviside.pipeline.value_parse import (
+    resolve_dimensional_value as resolve_dimensional_value_strict,
+)
 from heaviside.pipeline.crossref import (
     CrossRefOutcome,
     CrossRefState,
@@ -2683,7 +2686,13 @@ def _summarize_candidate(env: dict[str, Any], category: str) -> dict[str, Any]:
                 "vf": elec.get("forwardVoltage"),
                 "if_avg": elec.get("forwardCurrent"),
                 "qrr": elec.get("reverseRecoveryCharge"),
-                "trr": elec.get("reverseRecoveryTime"),
+                # dimensionWithTolerance since SAS 1573f57 (Alf ruling 218): param_check
+                # compares floats and would score a raw object as unverified.
+                "trr": (
+                    None
+                    if elec.get("reverseRecoveryTime") is None
+                    else resolve_dimensional_value_strict(elec["reverseRecoveryTime"])
+                ),
                 "package": mi.get("datasheetInfo", {}).get("part", {}).get("case", ""),
             }
         except (KeyError, TypeError):

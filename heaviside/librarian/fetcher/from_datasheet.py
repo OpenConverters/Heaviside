@@ -720,7 +720,18 @@ _VERBATIM_FIELDS = {
         # and either row would otherwise answer "the MAX"
         "forwardVoltage": "forward voltage VF, the MAX at 25 C",
         "reverseRecoveryCharge": "reverse recovery charge Qrr",
-        "reverseRecoveryTime": "reverse recovery time trr",
+        # SAS reverseRecoveryTime is a dimensionWithTolerance (SAS 1573f57, Alf
+        # ruling 218): the typical and the maximum go in different keys, and a
+        # value printed only as a maximum must never be stored as a typical. So the
+        # two columns are asked for separately, each null when the sheet has none.
+        # Split approved by Alf (ruling 220, 2026-12-23). UNTESTED against a real
+        # model: only the unit tests' canned readings exercise it, so whether a
+        # live model fills the MAX and TYP keys from the right columns is unknown.
+        "reverseRecoveryTime": ("reverse recovery time trr, the value in the MAX "
+                                "column; null when the sheet prints no maximum trr"),
+        "reverseRecoveryTimeTypical": ("reverse recovery time trr, the value in the TYP "
+                                       "column (NOT the max); null when the sheet prints "
+                                       "no typical trr"),
         "junctionTemperatureMax": "maximum junction temperature Tj",
     },
 }
@@ -1087,13 +1098,17 @@ def _diode(specs: dict, mpn: str, mfr: str, url: str, host: str,
     e: dict[str, Any] = {}
     notes: list[str] = []
     for key, dst in (("vrrm_V", "reverseVoltage"), ("vf_V", "forwardVoltage"),
-                     ("if_A", "forwardCurrent"), ("qrr_C", "reverseRecoveryCharge"),
-                     ("trr_s", "reverseRecoveryTime")):
+                     ("if_A", "forwardCurrent"), ("qrr_C", "reverseRecoveryCharge")):
         v, note = _resolve(dst, verbatim, specs, key, text, disagreed)
         if v is not None:
             e[dst] = v
             if note:
                 notes.append(note)
+    trr, note = _recovery_time(verbatim, specs, text, disagreed)
+    if trr is not None:
+        e["reverseRecoveryTime"] = trr
+    if note:
+        notes.append(note)
     req = ("reverseVoltage", "forwardCurrent")
     missing = [k for k in req if k not in e]
     if missing:
@@ -1114,6 +1129,60 @@ def _diode(specs: dict, mpn: str, mfr: str, url: str, host: str,
     if tmax is not None:
         node["manufacturerInfo"]["datasheetInfo"]["thermal"] = {"junctionTemperatureMax": tmax}
     return {"semiconductor": {"diode": node}}, "; ".join(notes)
+
+
+# Seeker dict keys (the datasheet's own shape) -> dimensionWithTolerance bound.
+_SEEKER_BOUNDS = (("max", "maximum"), ("typ", "nominal"), ("nominal", "nominal"),
+                  ("min", "minimum"))
+
+
+def _recovery_time(verbatim: dict, specs: dict, text: str,
+                   disagreed: frozenset = frozenset()) -> tuple[dict | None, str]:
+    """trr as the SAS dimensionWithTolerance (SAS 1573f57, Alf ruling 218).
+
+    The verbatim reading asks for the MAX and the TYP column separately; each
+    number goes in its own bound ({"maximum": x} alone for a max-only sheet).
+    Identical MAX and TYP readings mean the model returned one printed number
+    for both, so the column is unknown: the field is dropped, never guessed.
+    Without a verbatim reading the seeker's value is used: a {typ, max} dict
+    keeps its keys; a bare number names no column and is the unqualified
+    value, so it goes in nominal (ruling 193). Every number must still be
+    printed in the datasheet (:func:`_corroborated`).
+    """
+    field, typ_field = "reverseRecoveryTime", "reverseRecoveryTimeTypical"
+    if field in disagreed or typ_field in disagreed:
+        return None, f"{field}: two readings of the datasheet disagreed"
+    out: dict[str, float] = {}
+    notes: list[str] = []
+    for vkey, bound in ((field, "maximum"), (typ_field, "nominal")):
+        got = verbatim.get(vkey)
+        if got is None:
+            continue
+        value, note = _corroborated(field, got[0], text)
+        if value is None:
+            return None, note
+        out[bound] = value
+        notes.append(note or f"{field} {bound} read from the datasheet as {got[1]!r}")
+    if "maximum" in out and "nominal" in out and out["maximum"] == out["nominal"]:
+        return None, (f"{field}: the MAX and TYP readings are the same number "
+                      f"({out['maximum']:g}), so its column is unknown")
+    if out:
+        return out, "; ".join(notes)
+    raw = specs.get("trr_s")
+    if isinstance(raw, dict):
+        for key, bound in _SEEKER_BOUNDS:
+            if bound in out:
+                continue
+            value, note = _corroborated(field, _num(raw.get(key)), text)
+            if value is not None:
+                out[bound] = value
+            elif note:
+                notes.append(note)
+        return (out or None), "; ".join(notes)
+    value, note = _corroborated(field, _num(raw), text)
+    if value is None:
+        return None, note
+    return {"nominal": value}, note
 
 
 def _semi_node(mpn, mfr, url, host, part, e, tmax):

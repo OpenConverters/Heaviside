@@ -45,6 +45,12 @@ from heaviside.catalogue._reader import iter_envelopes
 # difference between agreeing with Kelvin and quietly disagreeing with it.
 from heaviside.report.model import _resolve as resolve_dimensional_value
 
+# The RAISING resolver (same PEAS order), for fields where a present value that states
+# no bound is a data error to surface, not an absence to tolerate.
+from heaviside.pipeline.value_parse import (
+    resolve_dimensional_value as resolve_dimensional_value_strict,
+)
+
 # Default location of TAS/data/. ``HEAVISIDE_TAS_DATA_DIR`` lets tests
 # point at fixtures (matches the convention used by
 # heaviside.librarian.safe_access).
@@ -446,8 +452,26 @@ class Diode:
 
         qrr = elec.get("reverseRecoveryCharge")
         qrr = float(qrr) if isinstance(qrr, (int, float)) and qrr >= 0 else None
-        trr = elec.get("reverseRecoveryTime")
-        trr = float(trr) if isinstance(trr, (int, float)) and trr >= 0 else None
+        # reverseRecoveryTime is a PEAS dimensionWithTolerance since SAS 1573f57 (Alf
+        # ruling 218): the typical in nominal, a MAX-column-only value as {maximum}. An
+        # isinstance(number) test would read every migrated row as absent, so resolve it
+        # with the shared resolver. Absent stays None; a value that is present but has no
+        # bound (or is not a number/object) raises, naming the part.
+        trr_raw = elec.get("reverseRecoveryTime")
+        if trr_raw is None:
+            trr = None
+        else:
+            try:
+                trr = resolve_dimensional_value_strict(trr_raw)
+            except ValueError as exc:
+                raise ValueError(
+                    f"diode {manufacturer} {mpn}: reverseRecoveryTime {trr_raw!r} cannot be "
+                    f"resolved: {exc}"
+                ) from exc
+            if trr < 0:
+                raise ValueError(
+                    f"diode {manufacturer} {mpn}: negative reverseRecoveryTime {trr_raw!r}"
+                )
 
         case = part.get("case")
         if not isinstance(case, str):

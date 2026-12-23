@@ -70,8 +70,21 @@ _DIMENSION_BOUNDS: tuple[str, ...] = ("nominal", "minimum", "maximum")
 
 #: Electrical fields that are a PEAS ``dimensionWithTolerance`` and must carry a
 #: value when present (Alf ruling 193, 2026-12-21: a dissipationFactor with no
-#: nominal, minimum or maximum throws, it is not reported as a gap).
-_DIMENSION_FIELDS_REQUIRING_A_VALUE: frozenset[str] = frozenset({"dissipationFactor"})
+#: nominal, minimum or maximum throws, it is not reported as a gap). The SAS
+#: switching and recovery times follow the same rule since SAS 1573f57 (Alf ruling
+#: 218, 2026-12-23).
+_DIMENSION_FIELDS_REQUIRING_A_VALUE: frozenset[str] = frozenset(
+    {
+        "dissipationFactor",
+        "turnOnDelay",
+        "riseTime",
+        "turnOffDelay",
+        "fallTime",
+        "reverseRecoveryTime",
+        "gateControlledTurnOnTime",
+        "circuitCommutatedTurnOffTime",
+    }
+)
 
 
 class DimensionWithoutValueError(LibrarianError):

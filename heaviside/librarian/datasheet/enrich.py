@@ -36,6 +36,7 @@ from typing import Any
 from heaviside.librarian.datasheet.base import DatasheetParseError
 from heaviside.librarian.datasheet.cache import PdfCache
 from heaviside.librarian.datasheet.extract import Table, extract_params, extract_tables
+from heaviside.pipeline.value_parse import resolve_dimensional_value
 from heaviside.librarian.datasheet.magnetics_multi import (
     detect_magnetic_vendor,
     parse_magnetic_text,
@@ -233,7 +234,13 @@ def enrich_from_text(
             for schema_key, value in params.items():
                 summary_key = key_map.get(schema_key)
                 if summary_key is not None:
-                    out[summary_key] = value
+                    # A dimensionWithTolerance row (reverseRecoveryTime since SAS
+                    # 1573f57, Alf ruling 218) is collapsed with the shared resolver:
+                    # the summary is compared as floats by param_check, the same
+                    # scalar _summarize_candidate produces for an in-DB record.
+                    out[summary_key] = (
+                        resolve_dimensional_value(value) if isinstance(value, dict) else value
+                    )
 
     # Text-based fields — apply to every category (temperature ceiling is
     # universal; dielectric only ever matches on a capacitor datasheet).

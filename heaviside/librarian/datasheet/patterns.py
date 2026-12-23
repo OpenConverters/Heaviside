@@ -37,6 +37,7 @@ from __future__ import annotations
 __all__ = [
     "CAPACITOR_QUALITY_FACTOR_PATTERNS",
     "CATEGORY_PATTERNS",
+    "DIMENSION_PARAMS_BY_CATEGORY",
     "PARAM_UNITS",
     "REQUIRED_BY_CATEGORY",
 ]
@@ -265,6 +266,18 @@ CATEGORY_PATTERNS: dict[str, dict[str, list[str]]] = {
 }
 
 
+# Extracted keys whose schema type is a PEAS dimensionWithTolerance, per category.
+# The extractor reads these rows into {nominal / minimum / maximum} from the
+# Min / Typ / Max column a number sits in, so a value printed only as a maximum is
+# never stored as a typical. SAS 1573f57 (Alf ruling 218): mosfet body-diode and
+# diode reverseRecoveryTime. (CAS dissipationFactor has its own reader, with the
+# Q -> 1/Q and percent handling, see extract.pick_dissipation_factor_from_row.)
+DIMENSION_PARAMS_BY_CATEGORY: dict[str, frozenset[str]] = {
+    "mosfets": frozenset({"reverseRecoveryTime"}),
+    "diodes": frozenset({"reverseRecoveryTime"}),
+}
+
+
 # Schema-required electrical fields per category — mirrors the
 # tightened SAS / RAS / CAS schemas (May 2026 audit; see AGENTS.md
 # "Schema Validation Status").  These are the fields the
@@ -358,7 +371,7 @@ PARAM_UNITS: dict[str, str] = {
     "inputCapacitance": "F",
     "junctionCapacitance": "F",
     "capacitance": "F",
-    # Time
+    # Time (a dimensionWithTolerance in SAS, see DIMENSION_PARAMS_BY_CATEGORY)
     "reverseRecoveryTime": "s",
     # Power / energy
     "powerRating": "W",

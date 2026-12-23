@@ -48,6 +48,7 @@ from heaviside.librarian.datasheet.base import (
 from heaviside.librarian.datasheet.patterns import (
     CAPACITOR_QUALITY_FACTOR_PATTERNS,
     CATEGORY_PATTERNS,
+    DIMENSION_PARAMS_BY_CATEGORY,
     REQUIRED_BY_CATEGORY,
 )
 from heaviside.librarian.fetcher.convert import parse_si_value
@@ -60,6 +61,7 @@ __all__ = [
     "extract_tables",
     "filter_electrical_tables",
     "match_param_name",
+    "pick_dimension_from_row",
     "pick_dissipation_factor_from_row",
     "pick_value_from_row",
 ]
@@ -100,7 +102,7 @@ SECTION_TERMINATORS: tuple[str, ...] = (
 Table = list[list[str | None]]
 
 #: One extracted parameter: a float in SI base units, or (for the CAS
-#: ``dissipationFactor``) a PEAS dimensionWithTolerance such as
+#: ``dissipationFactor`` and SAS ``reverseRecoveryTime``) a PEAS dimensionWithTolerance such as
 #: ``{"nominal": 0.025}`` or ``{"maximum": 0.1}``.
 ParamValue = float | dict[str, float]
 
@@ -473,6 +475,81 @@ def pick_dissipation_factor_from_row(
     return result
 
 
+def pick_dimension_from_row(
+    row: Sequence[str | None],
+    param_key: str,
+    *,
+    qualifiers: dict[int, str] | None = None,
+) -> dict[str, float]:
+    """Read a table row into a PEAS dimensionWithTolerance (SAS switching and
+    recovery times, Alf ruling 218).
+
+    Each number is parsed with :func:`parse_si_value` exactly as
+    :func:`pick_value_from_row` does. The bound it fills comes from, in order:
+    a qualifier written next to it ("35 ns max", "<= 50 ns"); the Min / Typ /
+    Max column it sits in (``qualifiers``, from :func:`column_qualifiers`); a
+    "(max)" / "(min)" in the parameter name. A number with none of these is the
+    only, unqualified value the sheet states and goes in ``nominal`` (ruling
+    193). With column qualifiers only the Min / Typ / Max cells are read;
+    without them only the first parseable number is read.
+
+    Raises
+    ------
+    ValueError
+        No parseable value, or two different values for the same bound.
+    """
+    cells = list(row)
+    if len(cells) < 2:
+        raise ValueError("row has fewer than 2 cells; no value column")
+    name = str(cells[0] or "")
+    other_text = [str(c).strip() for c in cells[1:] if c is not None]
+    name_bound = (
+        "maximum" if _NAME_MAX_RE.search(name) else "minimum" if _NAME_MIN_RE.search(name) else None
+    )
+    cols = qualifiers or {}
+
+    result: dict[str, float] = {}
+    skip_next_symbol = True
+    for index, cell in enumerate(cells[1:], start=1):
+        if cell is None:
+            continue
+        if cols and index not in cols:
+            continue
+        text = str(cell).strip()
+        if not text:
+            continue
+        if not cols and skip_next_symbol and _is_symbol_cell(text):
+            skip_next_symbol = False
+            continue
+        skip_next_symbol = False
+        for line in text.split("\n"):
+            line = _strip_annotations(line).strip()
+            if not line:
+                continue
+            inline = _inline_bound(line)
+            bare = re.sub(r"^\s*(?:max(?:imum)?|min(?:imum)?|typ(?:ical)?|nom(?:inal)?)\.?\s*", "",
+                          line, flags=re.IGNORECASE).lstrip("<>=≤≥ ")
+            if not _NUMERIC_PREFIX_RE.match(bare):
+                continue
+            try:
+                value = parse_si_value(bare)
+            except ValueError:
+                continue
+            bound = inline or cols.get(index) or name_bound or "nominal"
+            if bound in result and result[bound] != value:
+                raise ValueError(
+                    f"two {bound} values for {param_key!r} in one row: "
+                    f"{result[bound]!r} and {value!r}; cells={other_text}"
+                )
+            result[bound] = value
+            if not cols:
+                return result
+            break
+    if not result:
+        raise ValueError(f"no parseable value in row for {param_key!r}: cells={other_text}")
+    return result
+
+
 def _strip_annotations(text: str) -> str:
     """Remove footnote markers and bracketed notes.
 
@@ -519,8 +596,9 @@ def extract_params(
     dict[str, ParamValue]
         Parameters found, keyed by the standardised names from
         :mod:`heaviside.librarian.datasheet.patterns`. Every value is a
-        float except ``dissipationFactor``, which is a CAS
-        dimensionWithTolerance (``{"nominal": x}`` / ``{"maximum": x}``).  May be
+        float except ``dissipationFactor`` (CAS) and the keys in
+        ``DIMENSION_PARAMS_BY_CATEGORY`` (SAS ``reverseRecoveryTime``), which are
+        dimensionWithTolerance objects (``{"nominal": x}`` / ``{"maximum": x}``).  May be
         sparse — does *not* raise when required fields are absent;
         that's :func:`extract_required_params`'s job.
     """
@@ -538,7 +616,10 @@ def extract_params(
 
     found: dict[str, ParamValue] = {}
     for table in selected:
-        qualifiers = column_qualifiers(table) if category == "capacitors" else {}
+        dimension_keys = DIMENSION_PARAMS_BY_CATEGORY.get(category, frozenset())
+        qualifiers = (
+            column_qualifiers(table) if category == "capacitors" or dimension_keys else {}
+        )
         for row in table:
             if not row:
                 continue
@@ -570,6 +651,10 @@ def extract_params(
                         qualifiers=qualifiers,
                         quality_factor=key == _QUALITY_FACTOR_KEY,
                     )
+                elif out_key in dimension_keys:
+                    # SAS switching / recovery time: a dimensionWithTolerance, so a
+                    # MAX-column-only value is {maximum}, never a typical (ruling 218).
+                    value = pick_dimension_from_row(row, key, qualifiers=qualifiers)
                 else:
                     value = pick_value_from_row(row, key)
             except ValueError:

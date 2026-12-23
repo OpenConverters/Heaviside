@@ -54,7 +54,7 @@ def _diode_row(
                             "forwardCurrent": if_avg,
                             "forwardVoltage": vf,
                             "reverseRecoveryCharge": qrr,
-                            "reverseRecoveryTime": trr,
+                            "reverseRecoveryTime": {"nominal": trr},
                         },
                         "part": {
                             "partNumber": mpn,
