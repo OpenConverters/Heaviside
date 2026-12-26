@@ -951,6 +951,17 @@ DIGIKEY_DIODE_PARAM_MAP: dict[str, tuple[tuple[str, str], ...]] = {
     "reverseLeakageCurrent": (("Current - Reverse Leakage @ Vr", "A"),),
 }
 
+# SAS diode forwardVoltage and reverseLeakageCurrent are PEAS
+# dimensionWithTolerance (Alf ruling 231, 2026-12-26), so the number goes into the
+# bound its Digi-Key column names. Both forwardVoltage labels are "(Max)": a
+# printed limit, so {"maximum": v}, never a nominal. The leakage label states no
+# column ("Current - Reverse Leakage @ Vr"): an unqualified value is a nominal
+# (ruling 193).
+_DIGIKEY_DIODE_DIMENSION_BOUND: dict[str, str] = {
+    "forwardVoltage": "maximum",
+    "reverseLeakageCurrent": "nominal",
+}
+
 # breakdownVoltage is a dimensionWithTolerance, not a number, so it is built
 # separately rather than through the numeric map.
 _DIGIKEY_BREAKDOWN = (("Voltage - Breakdown (Min)", "V"), ("Voltage - Zener (Nom) (Vz)", "V"))
@@ -1025,7 +1036,8 @@ def _build_diode_envelope(
             continue                       # asked for by name below, so it can fail loudly
         val = _extract_optional_numeric(params=params, candidates=candidates)
         if val is not None:
-            electrical[field] = val
+            bound = _DIGIKEY_DIODE_DIMENSION_BOUND.get(field)
+            electrical[field] = {bound: val} if bound else val
     bv = _extract_optional_numeric(params=params, candidates=_DIGIKEY_BREAKDOWN)
     if bv is not None and "breakdownVoltage" not in required:
         electrical["breakdownVoltage"] = {"nominal": bv}
@@ -1037,10 +1049,12 @@ def _build_diode_envelope(
                 source=source, mpn=mpn, params=params, field=field,
                 candidates=_DIGIKEY_BREAKDOWN)}
             continue
-        electrical[field] = _extract_required_numeric(
+        val = _extract_required_numeric(
             source=source, mpn=mpn, params=params, field=field,
             candidates=DIGIKEY_DIODE_PARAM_MAP[field],
         )
+        bound = _DIGIKEY_DIODE_DIMENSION_BOUND.get(field)
+        electrical[field] = {bound: val} if bound else val
     if one_of and not any(f in electrical for f in one_of):
         raise IncompleteSourceError(
             source, mpn, "electrical." + "/".join(one_of),

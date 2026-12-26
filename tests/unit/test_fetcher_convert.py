@@ -408,7 +408,9 @@ def test_digikey_diode_happy_path_validates() -> None:
     assert "deviceType" not in part
     electrical = diode["manufacturerInfo"]["datasheetInfo"]["electrical"]
     assert electrical["reverseVoltage"] == pytest.approx(600.0)
-    assert electrical["forwardVoltage"] == pytest.approx(1.5)
+    # Digi-Key's "Voltage - Forward (Vf) (Max) @ If" column is a printed limit: a
+    # dimensionWithTolerance maximum since Alf ruling 231, never a bare number.
+    assert electrical["forwardVoltage"] == {"maximum": pytest.approx(1.5)}
     assert electrical["forwardCurrent"] == pytest.approx(4.0)
     assert electrical["reverseRecoveryCharge"] == pytest.approx(13e-9)
     validate_component("diodes", envelope)

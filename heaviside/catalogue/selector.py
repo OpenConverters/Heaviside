@@ -58,6 +58,35 @@ _REPO_ROOT: Final = Path(__file__).resolve().parents[2]
 _DEFAULT_TAS_DATA_DIR: Final = _REPO_ROOT / "TAS" / "data"
 
 
+def _resolve_nominal(
+    block: Mapping[str, Any], key: str, kind: str, manufacturer: str, mpn: str
+) -> float | None:
+    """A PEAS dimensionWithTolerance field (or a bare number) resolved to its nominal.
+
+    Diode forwardVoltage / reverseLeakageCurrent and the semiconductor junction
+    thermal resistances are dimensionWithTolerance since Alf ruling 231 (2026-12-26);
+    the migrated catalogue stores the old bare typical as ``{"nominal": x}``. Same
+    order as ``PEAS::resolve_dimensional_values`` with NOMINAL preferred (nominal,
+    mid(min, max), maximum, minimum) -- Kelvin's ``read_nominal`` reads the same field
+    the same way. Absent / null is ``None``; a present value that states no bound
+    (or is neither a number nor an object) raises, naming the part: the schema
+    forbids it, and a silent ``None`` is exactly the vanishing value this replaces.
+    """
+    raw = block.get(key)
+    if raw is None:
+        return None
+    try:
+        return resolve_dimensional_value_strict(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"{kind} {manufacturer} {mpn}: {key} {raw!r} cannot be resolved: {exc}"
+        ) from exc
+
+
+def _positive_or_none(v: float | None) -> float | None:
+    return v if v is not None and v > 0 else None
+
+
 def _tas_data_dir() -> Path:
     env = os.environ.get("HEAVISIDE_TAS_DATA_DIR")
     return Path(env) if env else _DEFAULT_TAS_DATA_DIR
@@ -160,13 +189,11 @@ class Mosfet:
             ds_url = ""
 
         thermal = di.get("thermal") or {}
-        rth_ja_raw = thermal.get("thermalResistanceJunctionAmbient")
-        rth_ja = (
-            float(rth_ja_raw) if isinstance(rth_ja_raw, (int, float)) and rth_ja_raw > 0 else None
+        rth_ja = _positive_or_none(
+            _resolve_nominal(thermal, "thermalResistanceJunctionAmbient", "mosfet", manufacturer, mpn)
         )
-        rth_jc_raw = thermal.get("thermalResistanceJunctionCase")
-        rth_jc = (
-            float(rth_jc_raw) if isinstance(rth_jc_raw, (int, float)) and rth_jc_raw > 0 else None
+        rth_jc = _positive_or_none(
+            _resolve_nominal(thermal, "thermalResistanceJunctionCase", "mosfet", manufacturer, mpn)
         )
         tj_max_raw = thermal.get("junctionTemperatureMax")
         tj_max = float(tj_max_raw) if isinstance(tj_max_raw, (int, float)) else None
@@ -440,9 +467,14 @@ class Diode:
             return None
 
         if_avg = elec.get("forwardCurrent")
-        vf = elec.get("forwardVoltage")
         if_avg = float(if_avg) if isinstance(if_avg, (int, float)) and if_avg > 0 else None
-        vf = float(vf) if isinstance(vf, (int, float)) and vf > 0 else None
+        # forwardVoltage is a PEAS dimensionWithTolerance since Alf ruling 231 (the
+        # catalogue's bare typical became {"nominal": x}). The isinstance(number) test
+        # this replaces read every migrated row as absent, which DROPPED every rectifier
+        # below. Resolved NOMINAL (ruling 233 Q-B: vf_typ keeps its typical meaning).
+        vf = _positive_or_none(
+            _resolve_nominal(elec, "forwardVoltage", "diode", manufacturer, mpn)
+        )
         # Vf REQUIRED for a rectifier: the LOWEST_VF tiebreaker would otherwise reward
         # rows where Vf is missing (treated as 0 via silent fallback), which is exactly
         # the "no silent fallbacks" trap. A zener/TVS/ESD publishes no average forward
@@ -490,13 +522,11 @@ class Diode:
             ds_url = ""
 
         thermal = di.get("thermal") or {}
-        rth_ja_raw = thermal.get("thermalResistanceJunctionAmbient")
-        rth_ja = (
-            float(rth_ja_raw) if isinstance(rth_ja_raw, (int, float)) and rth_ja_raw > 0 else None
+        rth_ja = _positive_or_none(
+            _resolve_nominal(thermal, "thermalResistanceJunctionAmbient", "diode", manufacturer, mpn)
         )
-        rth_jc_raw = thermal.get("thermalResistanceJunctionCase")
-        rth_jc = (
-            float(rth_jc_raw) if isinstance(rth_jc_raw, (int, float)) and rth_jc_raw > 0 else None
+        rth_jc = _positive_or_none(
+            _resolve_nominal(thermal, "thermalResistanceJunctionCase", "diode", manufacturer, mpn)
         )
         tj_max_raw = thermal.get("junctionTemperatureMax")
         tj_max = float(tj_max_raw) if isinstance(tj_max_raw, (int, float)) else None

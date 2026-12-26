@@ -2652,6 +2652,11 @@ def _annotate_true_cap_ceiling(
     row["notes"] = (notes + " | " if notes else "") + cav
 
 
+def _nominal_or_none(raw: object) -> float | None:
+    """Absent stays None; anything present goes through the RAISING PEAS resolver."""
+    return None if raw is None else resolve_dimensional_value_strict(raw)
+
+
 def _summarize_candidate(env: dict[str, Any], category: str) -> dict[str, Any]:
     """Extract a brief summary from a TAS envelope for the LLM."""
     summary: dict[str, Any] = {}
@@ -2670,7 +2675,14 @@ def _summarize_candidate(env: dict[str, Any], category: str) -> dict[str, Any]:
                 "qg": elec.get("totalGateCharge"),
                 "coss": elec.get("outputCapacitance"),
                 "vgs_threshold_max": vgs_th_max,
-                "rth_jc": elec.get("thermalResistanceJunctionCase"),
+                # PEAS keeps R_th in datasheetInfo.thermal, never in electrical (reading
+                # electrical gave None for every part); a dimensionWithTolerance since
+                # Alf ruling 231, resolved to its nominal like the selector's rth_jc.
+                "rth_jc": _nominal_or_none(
+                    (mi.get("datasheetInfo", {}).get("thermal") or {}).get(
+                        "thermalResistanceJunctionCase"
+                    )
+                ),
                 "package": mi.get("datasheetInfo", {}).get("part", {}).get("case", ""),
             }
         except (KeyError, TypeError):
@@ -2683,7 +2695,8 @@ def _summarize_candidate(env: dict[str, Any], category: str) -> dict[str, Any]:
             summary = {
                 "mpn": mi.get("reference", "?"),
                 "vrrm": elec.get("reverseVoltage"),
-                "vf": elec.get("forwardVoltage"),
+                # dimensionWithTolerance since Alf ruling 231: param_check compares floats.
+                "vf": _nominal_or_none(elec.get("forwardVoltage")),
                 "if_avg": elec.get("forwardCurrent"),
                 "qrr": elec.get("reverseRecoveryCharge"),
                 # dimensionWithTolerance since SAS 1573f57 (Alf ruling 218): param_check

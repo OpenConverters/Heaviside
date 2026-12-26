@@ -1097,13 +1097,18 @@ def _diode(specs: dict, mpn: str, mfr: str, url: str, host: str,
     verbatim = verbatim or {}
     e: dict[str, Any] = {}
     notes: list[str] = []
-    for key, dst in (("vrrm_V", "reverseVoltage"), ("vf_V", "forwardVoltage"),
-                     ("if_A", "forwardCurrent"), ("qrr_C", "reverseRecoveryCharge")):
+    for key, dst in (("vrrm_V", "reverseVoltage"), ("if_A", "forwardCurrent"),
+                     ("qrr_C", "reverseRecoveryCharge")):
         v, note = _resolve(dst, verbatim, specs, key, text, disagreed)
         if v is not None:
             e[dst] = v
             if note:
                 notes.append(note)
+    vf, note = _forward_voltage(verbatim, specs, text, disagreed)
+    if vf is not None:
+        e["forwardVoltage"] = vf
+    if note:
+        notes.append(note)
     trr, note = _recovery_time(verbatim, specs, text, disagreed)
     if trr is not None:
         e["reverseRecoveryTime"] = trr
@@ -1129,6 +1134,32 @@ def _diode(specs: dict, mpn: str, mfr: str, url: str, host: str,
     if tmax is not None:
         node["manufacturerInfo"]["datasheetInfo"]["thermal"] = {"junctionTemperatureMax": tmax}
     return {"semiconductor": {"diode": node}}, "; ".join(notes)
+
+
+def _forward_voltage(verbatim: dict, specs: dict, text: str,
+                     disagreed: frozenset = frozenset()) -> tuple[dict | None, str]:
+    """V_F as the SAS dimensionWithTolerance (Alf ruling 231, 2026-12-26).
+
+    The verbatim reading asks for "the MAX at 25 C" (:data:`_VERBATIM_FIELDS`),
+    so a number it returns is a printed limit and goes in ``maximum`` alone;
+    never in ``nominal``, where it would read as a typical. Without a verbatim
+    reading the seeker's ``vf_V`` names no column: an unqualified value is a
+    nominal (ruling 193). Either way the number must be printed in the
+    datasheet (:func:`_corroborated`, via :func:`_resolve`).
+    """
+    field = "forwardVoltage"
+    if field in disagreed:
+        return None, f"{field}: two readings of the datasheet disagreed"
+    got = verbatim.get(field)
+    if got is not None:
+        value, note = _corroborated(field, got[0], text)
+        if value is not None:
+            return {"maximum": value}, (note or f"{field} maximum read from the datasheet "
+                                              f"as {got[1]!r}")
+    value, note = _corroborated(field, _num(specs.get("vf_V")), text)
+    if value is None:
+        return None, note
+    return {"nominal": value}, note
 
 
 # Seeker dict keys (the datasheet's own shape) -> dimensionWithTolerance bound.
