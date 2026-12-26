@@ -270,11 +270,13 @@ CATEGORY_PATTERNS: dict[str, dict[str, list[str]]] = {
 # The extractor reads these rows into {nominal / minimum / maximum} from the
 # Min / Typ / Max column a number sits in, so a value printed only as a maximum is
 # never stored as a typical. SAS 1573f57 (Alf ruling 218): mosfet body-diode and
-# diode reverseRecoveryTime. (CAS dissipationFactor has its own reader, with the
-# Q -> 1/Q and percent handling, see extract.pick_dissipation_factor_from_row.)
+# diode reverseRecoveryTime; SAS cj-dwt (Alf 2026-12-27): diode junctionCapacitance, so
+# a C_j printed in the MAX column only is stored {"maximum": c}, never as a typical.
+# (CAS dissipationFactor has its own reader, with the Q -> 1/Q and percent handling,
+# see extract.pick_dissipation_factor_from_row.)
 DIMENSION_PARAMS_BY_CATEGORY: dict[str, frozenset[str]] = {
     "mosfets": frozenset({"reverseRecoveryTime"}),
-    "diodes": frozenset({"reverseRecoveryTime"}),
+    "diodes": frozenset({"reverseRecoveryTime", "junctionCapacitance"}),
 }
 
 
@@ -369,7 +371,7 @@ PARAM_UNITS: dict[str, str] = {
     "outputCapacitance": "F",
     "reverseTransferCapacitance": "F",
     "inputCapacitance": "F",
-    "junctionCapacitance": "F",
+    "junctionCapacitance": "F",  # a dimensionWithTolerance for diodes, see DIMENSION_PARAMS_BY_CATEGORY
     "capacitance": "F",
     # Time (a dimensionWithTolerance in SAS, see DIMENSION_PARAMS_BY_CATEGORY)
     "reverseRecoveryTime": "s",

@@ -72,10 +72,12 @@ _DIMENSION_BOUNDS: tuple[str, ...] = ("nominal", "minimum", "maximum")
 #: value when present (Alf ruling 193, 2026-12-21: a dissipationFactor with no
 #: nominal, minimum or maximum throws, it is not reported as a gap). The SAS
 #: switching and recovery times follow the same rule since SAS 1573f57 (Alf ruling
-#: 218, 2026-12-23).
+#: 218, 2026-12-23), and the SAS diode junctionCapacitance since SAS cj-dwt (Alf
+#: 2026-12-27).
 _DIMENSION_FIELDS_REQUIRING_A_VALUE: frozenset[str] = frozenset(
     {
         "dissipationFactor",
+        "junctionCapacitance",
         "turnOnDelay",
         "riseTime",
         "turnOffDelay",

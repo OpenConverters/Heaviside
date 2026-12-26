@@ -134,7 +134,7 @@ function parseDiode(env) {
       { title: 'Electrical Characteristics', rows: [
         { param: 'Forward Voltage',         sym: 'V_F',  mtm: [null, el.forwardVoltage, null], unit: 'V', note: el.forwardVoltageAt ? `@ If=${el.forwardVoltageAt}A` : null },
         { param: 'Reverse Leakage Current', sym: 'I_R',  mtm: [null, el.reverseLeakageCurrent, null], unit: 'A' },
-        { param: 'Junction Capacitance',    sym: 'C_j',  mtm: [null, el.junctionCapacitance, null], unit: 'F', note: el.junctionCapacitanceVr ? `@ Vr=${el.junctionCapacitanceVr}V` : null },
+        { param: 'Junction Capacitance',    sym: 'C_j',  mtm: minTypMax(el.junctionCapacitance), unit: 'F', note: el.junctionCapacitanceVr ? `@ Vr=${el.junctionCapacitanceVr}V` : null },
         { param: 'Reverse Recovery Charge', sym: 'Q_rr', mtm: [null, el.reverseRecoveryCharge, null], unit: 'C' },
       ]},
       { title: 'Thermal', rows: [
