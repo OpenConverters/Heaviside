@@ -334,8 +334,9 @@ def case_rating_at_25c(value: object, *, field: str, mpn: object) -> float | Non
 
     A plain number (or dimensionWithTolerance) IS that rating. In the list form only a
     case-referred point (``reference`` absent or ``"case"``) stated at 25 C counts; a point with
-    ``reference: "heatsink"`` is rated at the heatsink temperature T_H and is never a case rating
-    (Alf 2026-12-27). Returns None when the field is absent or the list has no such point.
+    ``reference: "heatsink"`` is rated at the heatsink temperature T_H, one with ``reference:
+    "junction"`` at the junction temperature T_J (TI LMG3410R070 "40 A at T_J = 25 C"); neither is
+    ever a case rating (Alf 2026-12-27). The same holds for ``bodyDiodeContinuousCurrent``. Returns None when the field is absent or the list has no such point.
     Raises ``ValueError`` naming the part on a malformed point or an unknown reference.
     """
     if value is None:
@@ -351,8 +352,8 @@ def case_rating_at_25c(value: object, *, field: str, mpn: object) -> float | Non
         if not isinstance(pt, dict):
             raise ValueError(f"{mpn}: {field} point {pt!r} is not an object")
         ref = pt.get("reference", "case")
-        if ref not in ("case", "heatsink"):
-            raise ValueError(f"{mpn}: {field} point reference {ref!r} is neither case nor heatsink")
+        if ref not in ("case", "heatsink", "junction"):
+            raise ValueError(f"{mpn}: {field} point reference {ref!r} is not case, heatsink or junction")
         v, t = pt.get("value"), pt.get("temperature")
         if isinstance(v, bool) or isinstance(t, bool) or not isinstance(v, (int, float)) \
                 or not isinstance(t, (int, float)):

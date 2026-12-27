@@ -129,3 +129,23 @@ def test_case_rating_at_25c_ignores_heatsink_points():
 def test_case_rating_at_25c_refuses_malformed(bad):
     with pytest.raises(ValueError):
         case_rating_at_25c(bad, field="continuousDrainCurrent", mpn="X")
+
+
+# --- reference "junction" (Alf 2026-12-27): TI LMG3410R070 "40 A at T_J = 25 C" is never the case rating ---
+
+def test_case_rating_at_25c_ignores_junction_points():
+    lmg = [{"value": 40, "temperature": 25, "reference": "junction"},
+           {"value": 30, "temperature": 100, "reference": "junction"}]
+    assert case_rating_at_25c(lmg, field="continuousDrainCurrent", mpn="LMG3410R070") is None
+    mixed = lmg + [{"value": 35, "temperature": 25}]
+    assert case_rating_at_25c(mixed, field="continuousDrainCurrent", mpn="X") == 35.0
+    # the same rule for the body-diode I_S list
+    assert case_rating_at_25c([{"value": 870, "temperature": 45, "reference": "heatsink"}],
+                              field="bodyDiodeContinuousCurrent", mpn="FF1300UXTR23T2M1P") is None
+
+
+@pytest.mark.parametrize("bad", ["Junction", "tj", "ambient"])
+def test_case_rating_at_25c_refuses_unknown_reference(bad):
+    with pytest.raises(ValueError):
+        case_rating_at_25c([{"value": 1, "temperature": 25, "reference": bad}], field="continuousDrainCurrent",
+                           mpn="X")

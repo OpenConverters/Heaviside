@@ -22,13 +22,15 @@ export function fmtVal(v, digits = 3) {
 export function fmtU(v, unit) { const s = fmtVal(v); return s != null ? `${s}${unit}` : '—' }
 // SAS continuousDrainCurrent / continuousCollectorCurrent: a number (the T_C = 25 °C rating) or
 // a list of {value, temperature, reference?} points. A point is case-referred (T_C) unless its
-// reference is 'heatsink' (T_H, Infineon XHP "I_D 1000 A at T_H = 45 °C"); a heatsink point is
-// never shown as the 25 °C case rating. Any other reference throws.
+// reference is 'heatsink' (T_H, Infineon XHP "I_D 1000 A at T_H = 45 °C") or 'junction' (T_J, TI
+// LMG3410R070 "40 A at T_J = 25 °C"); a heatsink or junction point is never shown as the 25 °C case
+// rating. Any other reference throws.
 function ratingRef(pt) {
   const r = pt.reference
   if (r == null || r === 'case') return 'T_C'
   if (r === 'heatsink') return 'T_H'
-  throw new Error(`current rating point reference '${r}' is neither case nor heatsink`)
+  if (r === 'junction') return 'T_J'
+  throw new Error(`current rating point reference '${r}' is not case, heatsink or junction`)
 }
 export function caseRating25(v) {
   if (!Array.isArray(v)) return scalar(v)
