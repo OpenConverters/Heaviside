@@ -718,7 +718,9 @@ def _override_mosfet_ron(tas: dict[str, Any], ron: float) -> int:
     """Overwrite the on-resistance of every (BOM-filled) MOSFET in the TAS with the
     reference design's measured Rds_on, so the DATASHEET deck's switch model uses the
     REAL board's conduction resistance (Kirchhoff reads ``onResistance`` from the
-    part envelope). Returns the count overwritten."""
+    part envelope). A reference-design figure is a typical, not a guaranteed limit, so
+    it replaces the whole SAS dimensionWithTolerance as ``{"nominal": ron}`` (no part
+    maximum is left beside it). Returns the count overwritten."""
     n = 0
     for st in tas.get("topology", {}).get("stages", []):
         for comp in st.get("circuit", {}).get("components", []):
@@ -732,7 +734,7 @@ def _override_mosfet_ron(tas: dict[str, Any], ron: float) -> int:
                 .setdefault("datasheetInfo", {})
                 .setdefault("electrical", {})
             )
-            elec["onResistance"] = float(ron)
+            elec["onResistance"] = {"nominal": float(ron)}
             n += 1
     return n
 

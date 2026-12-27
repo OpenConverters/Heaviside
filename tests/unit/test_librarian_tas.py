@@ -78,7 +78,7 @@ _VALID_RECORDS: dict[str, dict[str, Any]] = {
                             "continuousDrainCurrent": 30,
                             "pulsedDrainCurrent": 120,
                             "powerDissipation": 50,
-                            "onResistance": 0.025,
+                            "onResistance": {"maximum": 0.025},
                             # SAS schema tightening (May 2026): the three
                             # below are now schema-required for mosfets.
                             "gateThresholdVoltage": {

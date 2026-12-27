@@ -50,6 +50,7 @@ from heaviside.librarian.datasheet.patterns import (
     CATEGORY_PATTERNS,
     DIMENSION_PARAMS_BY_CATEGORY,
     REQUIRED_BY_CATEGORY,
+    UNQUALIFIED_BOUND_BY_PARAM,
 )
 from heaviside.librarian.fetcher.convert import parse_si_value
 
@@ -490,7 +491,8 @@ def pick_dimension_from_row(
     Max column it sits in (``qualifiers``, from :func:`column_qualifiers`); a
     "(max)" / "(min)" in the parameter name. A number with none of these is the
     only, unqualified value the sheet states and goes in ``nominal`` (ruling
-    193). With column qualifiers only the Min / Typ / Max cells are read;
+    193), except where ``UNQUALIFIED_BOUND_BY_PARAM`` names another bound
+    (``onResistance``: ``maximum``). With column qualifiers only the Min / Typ / Max cells are read;
     without them only the first parseable number is read.
 
     Raises
@@ -535,7 +537,12 @@ def pick_dimension_from_row(
                 value = parse_si_value(bare)
             except ValueError:
                 continue
-            bound = inline or cols.get(index) or name_bound or "nominal"
+            bound = (
+                inline
+                or cols.get(index)
+                or name_bound
+                or UNQUALIFIED_BOUND_BY_PARAM.get(param_key, "nominal")
+            )
             if bound in result and result[bound] != value:
                 raise ValueError(
                     f"two {bound} values for {param_key!r} in one row: "
@@ -597,7 +604,8 @@ def extract_params(
         Parameters found, keyed by the standardised names from
         :mod:`heaviside.librarian.datasheet.patterns`. Every value is a
         float except ``dissipationFactor`` (CAS) and the keys in
-        ``DIMENSION_PARAMS_BY_CATEGORY`` (SAS ``reverseRecoveryTime``), which are
+        ``DIMENSION_PARAMS_BY_CATEGORY`` (SAS ``reverseRecoveryTime``,
+        ``junctionCapacitance``, ``onResistance``), which are
         dimensionWithTolerance objects (``{"nominal": x}`` / ``{"maximum": x}``).  May be
         sparse — does *not* raise when required fields are absent;
         that's :func:`extract_required_params`'s job.
@@ -652,8 +660,8 @@ def extract_params(
                         quality_factor=key == _QUALITY_FACTOR_KEY,
                     )
                 elif out_key in dimension_keys:
-                    # SAS switching / recovery time: a dimensionWithTolerance, so a
-                    # MAX-column-only value is {maximum}, never a typical (ruling 218).
+                    # SAS switching / recovery time, C_j, RDS(on): a dimensionWithTolerance,
+                    # so a MAX-column-only value is {maximum}, never a typical (ruling 218).
                     value = pick_dimension_from_row(row, key, qualifiers=qualifiers)
                 else:
                     value = pick_value_from_row(row, key)

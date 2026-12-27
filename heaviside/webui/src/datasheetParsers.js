@@ -26,6 +26,11 @@ export function scalar(v) {
   if (typeof v === 'object') return v.nominal ?? v.typical ?? v.maximum ?? v.minimum ?? null
   return null
 }
+// The worst-case end of a dimensionWithTolerance (RDS(on) headline figure).
+export function maxFirst(v) {
+  if (v == null || typeof v === 'number') return v ?? null
+  return v.maximum ?? v.nominal ?? v.minimum ?? null
+}
 export function minTypMax(v) {
   if (v == null) return [null, null, null]
   if (typeof v === 'number') return [null, v, null]
@@ -65,7 +70,7 @@ function parseMosfet(env) {
     tags: [p.technology, p.subType, p.case].filter(Boolean),
     headline: [
       { sym: 'V_DS',     label: 'Drain-Source Voltage',     val: fmtU(el.drainSourceVoltage, 'V') },
-      { sym: 'R_DS(on)', label: 'On Resistance',            val: fmtU(el.onResistance, 'Ω') },
+      { sym: 'R_DS(on)', label: 'On Resistance',            val: fmtU(maxFirst(el.onResistance), 'Ω') },
       { sym: 'I_D',      label: 'Continuous Drain Current', val: fmtU(el.continuousDrainCurrent, 'A') },
     ],
     sections: [

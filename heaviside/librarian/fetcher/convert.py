@@ -419,13 +419,16 @@ def convert_digikey_to_tas_mosfet(
             field="drainSourceVoltage",
             candidates=DIGIKEY_MOSFET_PARAM_MAP["drainSourceVoltage"],
         ),
-        "onResistance": _extract_required_numeric(
-            source=source,
-            mpn=mpn,
-            params=params,
-            field="onResistance",
-            candidates=DIGIKEY_MOSFET_PARAM_MAP["onResistance"],
-        ),
+        # SAS dimensionWithTolerance: Digi-Key states "Rds On (Max)".
+        "onResistance": {
+            "maximum": _extract_required_numeric(
+                source=source,
+                mpn=mpn,
+                params=params,
+                field="onResistance",
+                candidates=DIGIKEY_MOSFET_PARAM_MAP["onResistance"],
+            )
+        },
         "continuousDrainCurrent": _extract_required_numeric(
             source=source,
             mpn=mpn,
@@ -572,6 +575,8 @@ def convert_mouser_to_tas_mosfet(product: dict[str, Any]) -> dict[str, Any]:
             field=field,
             candidates=candidates,
         )
+    # SAS dimensionWithTolerance: Mouser states "Rds On (Max)".
+    electrical["onResistance"] = {"maximum": electrical["onResistance"]}
     electrical["gateThresholdVoltage"] = _extract_gate_threshold(
         source=source,
         mpn=mpn,

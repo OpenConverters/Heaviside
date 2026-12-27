@@ -121,7 +121,7 @@ def test_extract_returns_parsed_params(
         category="mosfets",
     )
     assert result["drainSourceVoltage"] == pytest.approx(100.0)
-    assert result["onResistance"] == pytest.approx(0.020)
+    assert result["onResistance"] == {"maximum": pytest.approx(0.020)}
     assert result["totalGateCharge"] == pytest.approx(45e-9)
 
 

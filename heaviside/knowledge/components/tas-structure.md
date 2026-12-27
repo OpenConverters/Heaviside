@@ -34,7 +34,7 @@ TAS (Topology Agnostic Structure) stores finished components and converter desig
       "datasheetUrl": "https://...",
       "datasheetInfo": {
         "part": {"partNumber": "EPC2019", "technology": "GaN", "subType": "nChannel"},
-        "electrical": {"drainSourceVoltage": 200, "onResistance": 0.05, "continuousDrainCurrent": 8.5}
+        "electrical": {"drainSourceVoltage": 200, "onResistance": {"maximum": 0.05}, "continuousDrainCurrent": 8.5}
       }
     }
   }

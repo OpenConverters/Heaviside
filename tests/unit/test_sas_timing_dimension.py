@@ -234,7 +234,7 @@ def test_generated_mosfet_and_diode_parse_dimensions() -> None:
     from heaviside.types._generated.sas.mosfet import MOSFETElectricalBase
 
     # drainSourceVoltage and onResistance are required by the SAS mosfet base.
-    m = MOSFETElectricalBase.from_dict({"drainSourceVoltage": 100.0, "onResistance": 0.01,
+    m = MOSFETElectricalBase.from_dict({"drainSourceVoltage": 100.0, "onResistance": {"maximum": 0.01},
                                         "fallTime": {"maximum": 2.1e-8},
                                         "riseTime": {"nominal": 2.5e-9, "maximum": 4e-9}})
     assert m.fall_time.maximum == 2.1e-8

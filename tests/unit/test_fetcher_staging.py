@@ -68,7 +68,7 @@ def _valid_mosfet(mpn: str = "TEST-MOSFET-001") -> dict[str, Any]:
                         },
                         "electrical": {
                             "drainSourceVoltage": 100,
-                            "onResistance": 0.025,
+                            "onResistance": {"maximum": 0.025},
                             "continuousDrainCurrent": 30,
                             "gateThresholdVoltage": {
                                 "minimum": 2.0,

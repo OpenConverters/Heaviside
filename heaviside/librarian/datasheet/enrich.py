@@ -239,7 +239,14 @@ def enrich_from_text(
                     # the summary is compared as floats by param_check, the same
                     # scalar _summarize_candidate produces for an in-DB record.
                     out[summary_key] = (
-                        resolve_dimensional_value(value) if isinstance(value, dict) else value
+                        resolve_dimensional_value(
+                            value,
+                            # RDS(on) is compared worst case, as _summarize_candidate
+                            # reads an in-DB record (Alf 2026-12-27, D4).
+                            "maximum" if schema_key == "onResistance" else "nominal",
+                        )
+                        if isinstance(value, dict)
+                        else value
                     )
 
     # Text-based fields — apply to every category (temperature ceiling is

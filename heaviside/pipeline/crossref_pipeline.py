@@ -49,6 +49,9 @@ from heaviside.report.model import _resolve as resolve_dimensional_value
 from heaviside.pipeline.value_parse import (
     resolve_dimensional_value as resolve_dimensional_value_strict,
 )
+from heaviside.pipeline.value_parse import (
+    resolve_on_resistance,
+)
 from heaviside.pipeline.crossref import (
     CrossRefOutcome,
     CrossRefState,
@@ -2670,7 +2673,16 @@ def _summarize_candidate(env: dict[str, Any], category: str) -> dict[str, Any]:
             summary = {
                 "mpn": mi.get("reference", "?"),
                 "vds": elec.get("drainSourceVoltage"),
-                "rds_on": elec.get("onResistance"),
+                # dimensionWithTolerance: param_check compares floats, worst case first.
+                "rds_on": (
+                    None
+                    if elec.get("onResistance") is None
+                    else resolve_on_resistance(
+                        elec["onResistance"],
+                        manufacturer=mi.get("name"),
+                        mpn=mi.get("reference"),
+                    )
+                ),
                 "id": elec.get("continuousDrainCurrent"),
                 "qg": elec.get("totalGateCharge"),
                 "coss": elec.get("outputCapacitance"),

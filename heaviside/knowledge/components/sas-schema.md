@@ -78,7 +78,9 @@ IGBTs in `TAS/data/igbts.ndjson`:
   "powerDissipation": 136,             // W -- Pd max
 
   // ON-STATE
-  "onResistance": 0.0065,             // Ohm -- Rds(on) *** CORRECT FIELD NAME ***
+  "onResistance": {                   // Ohm -- Rds(on) *** CORRECT FIELD NAME ***
+    "nominal": 0.0052, "maximum": 0.0065  // printed typ in nominal, printed max in
+  },                                      // maximum; give only what the sheet prints
   "onResistanceVgs": 10,              // V -- Vgs at which Rds(on) is measured
   "onResistanceId": 27.5,             // A -- Id at which Rds(on) is measured
 

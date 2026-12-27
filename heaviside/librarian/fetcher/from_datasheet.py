@@ -1029,6 +1029,10 @@ def _mosfet(specs: dict, mpn: str, mfr: str, url: str, host: str,
                 notes.append(note)
         elif note:
             dropped.append(note)
+    # SAS dimensionWithTolerance: both readings ask for the MAXIMUM row value. Shaped
+    # here, so _shape_electrical does not wrap it as a typical.
+    if "onResistance" in e:
+        e["onResistance"] = {"maximum": e["onResistance"]}
     # the conditions the values were specified at, where the reading captured
     # them — an Rds(on) without its Vgs is not comparable to another part's
     for cond in ("onResistanceVgs", "onResistanceId", "capacitanceMeasurementVds"):

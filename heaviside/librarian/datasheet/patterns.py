@@ -40,6 +40,7 @@ __all__ = [
     "DIMENSION_PARAMS_BY_CATEGORY",
     "PARAM_UNITS",
     "REQUIRED_BY_CATEGORY",
+    "UNQUALIFIED_BOUND_BY_PARAM",
 ]
 
 
@@ -273,11 +274,17 @@ CATEGORY_PATTERNS: dict[str, dict[str, list[str]]] = {
 # diode reverseRecoveryTime; SAS cj-dwt (Alf 2026-12-27): diode junctionCapacitance, so
 # a C_j printed in the MAX column only is stored {"maximum": c}, never as a typical.
 # (CAS dissipationFactor has its own reader, with the Q -> 1/Q and percent handling,
-# see extract.pick_dissipation_factor_from_row.)
+# see extract.pick_dissipation_factor_from_row.) SAS rdson-dwt (Alf 2026-12-27):
+# mosfet onResistance, typical in nominal and limit in maximum.
 DIMENSION_PARAMS_BY_CATEGORY: dict[str, frozenset[str]] = {
-    "mosfets": frozenset({"reverseRecoveryTime"}),
+    "mosfets": frozenset({"reverseRecoveryTime", "onResistance"}),
     "diodes": frozenset({"reverseRecoveryTime", "junctionCapacitance"}),
 }
+
+# The bound a number with no Min / Typ / Max column and no "typ"/"max" wording fills,
+# where it is not "nominal" (ruling 193): an unqualified RDS(on) is read as the
+# guaranteed limit (Alf 2026-12-27, D1).
+UNQUALIFIED_BOUND_BY_PARAM: dict[str, str] = {"onResistance": "maximum"}
 
 
 # Schema-required electrical fields per category — mirrors the
@@ -352,7 +359,7 @@ PARAM_UNITS: dict[str, str] = {
     "ratedVoltage": "V",
     "maximumVoltage": "V",
     # Resistance
-    "onResistance": "Ω",
+    "onResistance": "Ω",  # a dimensionWithTolerance, see DIMENSION_PARAMS_BY_CATEGORY
     "resistance": "Ω",
     "esr": "Ω",
     # Current

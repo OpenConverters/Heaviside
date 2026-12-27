@@ -311,3 +311,19 @@ def resolve_dimensional_value(value: object, preferred: str = "nominal") -> floa
     if lo is not None:
         return float(lo)
     raise ValueError(f"dimensional value has no nominal, minimum or maximum: {value!r}")
+
+
+def resolve_on_resistance(value: object, *, manufacturer: object, mpn: object) -> float:
+    """A SAS mosfet ``electrical.onResistance`` as one worst-case number.
+
+    It is a dimensionWithTolerance (typical in ``nominal``, guaranteed limit in
+    ``maximum``). Selection, cross-reference and loss use the MAXIMUM first (Alf
+    2026-12-27, D4). Raises ``ValueError`` naming the part when the value states
+    no bound or is not a dimensional value.
+    """
+    try:
+        return resolve_dimensional_value(value, "maximum")
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"mosfet {manufacturer} {mpn}: onResistance {value!r} cannot be resolved: {exc}"
+        ) from exc

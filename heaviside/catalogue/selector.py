@@ -50,6 +50,7 @@ from heaviside.report.model import _resolve as resolve_dimensional_value
 from heaviside.pipeline.value_parse import (
     resolve_dimensional_value as resolve_dimensional_value_strict,
 )
+from heaviside.pipeline.value_parse import resolve_on_resistance
 
 # Default location of TAS/data/. ``HEAVISIDE_TAS_DATA_DIR`` lets tests
 # point at fixtures (matches the convention used by
@@ -114,7 +115,7 @@ class Mosfet:
     manufacturer: str
     vds_rated: float  # drainSourceVoltage (volts)
     id_continuous: float  # continuousDrainCurrent (amps, Tc-spec)
-    rds_on: float  # onResistance (ohms at gate_vgs / id_test)
+    rds_on: float  # onResistance, maximum first (ohms at gate_vgs / id_test)
     qg_total: float  # totalGateCharge (coulombs)
     coss: float  # outputCapacitance (farads); 0.0 for legacy rows -> switching-loss term vacuous
     vgs_threshold_max: float  # gateThresholdVoltage.maximum (volts)
@@ -153,7 +154,11 @@ class Mosfet:
 
         vds_rated = elec.get("drainSourceVoltage")
         id_cont = elec.get("continuousDrainCurrent")
+        # dimensionWithTolerance: absent skips the row like the other ratings; a value
+        # that is present but states no bound raises, naming the part.
         rds_on = elec.get("onResistance")
+        if rds_on is not None:
+            rds_on = resolve_on_resistance(rds_on, manufacturer=manufacturer, mpn=mpn)
         qg_total = elec.get("totalGateCharge")
         if not all(isinstance(x, (int, float)) and x > 0 for x in (vds_rated, id_cont, rds_on)):
             return None

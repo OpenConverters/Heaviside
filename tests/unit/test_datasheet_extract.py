@@ -243,7 +243,7 @@ def test_extract_params_mosfet_end_to_end() -> None:
     )
     result = extract_params([table], category="mosfets")
     assert result["drainSourceVoltage"] == pytest.approx(100.0)
-    assert result["onResistance"] == pytest.approx(0.020)
+    assert result["onResistance"] == {"maximum": pytest.approx(0.020)}
     assert result["continuousDrainCurrent"] == pytest.approx(30.0)
     assert result["totalGateCharge"] == pytest.approx(45e-9)
     assert result["gateThresholdVoltage"] == pytest.approx(3.0)
@@ -281,7 +281,7 @@ def test_extract_params_first_occurrence_wins() -> None:
         ["RDS(ON)", "RDS(ON)", "50 mΩ"],  # would override if we let it
     )
     result = extract_params([first, second], category="mosfets")
-    assert result["onResistance"] == pytest.approx(0.020)
+    assert result["onResistance"] == {"maximum": pytest.approx(0.020)}
 
 
 def test_extract_params_skips_merged_section_banner() -> None:

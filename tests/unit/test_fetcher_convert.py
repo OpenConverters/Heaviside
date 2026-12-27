@@ -149,7 +149,7 @@ def test_digikey_mosfet_happy_path_validates_against_schema() -> None:
 
     electrical = mosfet["manufacturerInfo"]["datasheetInfo"]["electrical"]
     assert electrical["drainSourceVoltage"] == pytest.approx(750.0)
-    assert electrical["onResistance"] == pytest.approx(0.020)
+    assert electrical["onResistance"] == {"maximum": pytest.approx(0.020)}
     assert electrical["continuousDrainCurrent"] == pytest.approx(90.0)
     assert electrical["outputCapacitance"] == pytest.approx(230e-12)
     assert electrical["totalGateCharge"] == pytest.approx(51e-9)
@@ -289,7 +289,7 @@ def test_digikey_alternate_param_label_accepted() -> None:
     envelope = convert_digikey_to_tas_mosfet(payload)
     assert envelope["semiconductor"]["mosfet"]["manufacturerInfo"]["datasheetInfo"]["electrical"][
         "onResistance"
-    ] == pytest.approx(0.020)
+    ] == {"maximum": pytest.approx(0.020)}
 
 
 # ---------------------------------------------------------------------------
