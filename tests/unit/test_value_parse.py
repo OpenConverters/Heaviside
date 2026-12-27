@@ -98,3 +98,34 @@ def test_resistance_eia_and_prefix() -> None:
     assert _close(parse_resistance("4R7"), 4.7)
     assert _close(parse_resistance("10k"), 10000.0)
     assert _close(parse_resistance("33kΩ"), 33000.0)
+
+
+# --- SAS currentRatingPoint.reference (Alf 2026-12-27): a heatsink point is never the case rating ---
+
+from heaviside.pipeline.value_parse import case_rating_at_25c  # noqa: E402
+
+
+def test_case_rating_at_25c_number_and_case_point():
+    assert case_rating_at_25c(75, field="continuousDrainCurrent", mpn="X") == 75.0
+    pts = [{"value": 195, "temperature": 25}, {"value": 138, "temperature": 100, "reference": "case"}]
+    assert case_rating_at_25c(pts, field="continuousDrainCurrent", mpn="X") == 195.0
+    assert case_rating_at_25c(None, field="continuousDrainCurrent", mpn="X") is None
+
+
+def test_case_rating_at_25c_ignores_heatsink_points():
+    hs = [{"value": 1000, "temperature": 25, "reference": "heatsink"}]
+    assert case_rating_at_25c(hs, field="continuousDrainCurrent", mpn="X") is None
+    mixed = hs + [{"value": 900, "temperature": 25}]
+    assert case_rating_at_25c(mixed, field="continuousDrainCurrent", mpn="X") == 900.0
+
+
+@pytest.mark.parametrize("bad", [
+    [{"value": 1, "temperature": 25, "reference": "ambient"}],
+    [{"value": 1, "temperature": 25, "reference": None}],
+    [{"value": 1}],
+    [5],
+    [{"value": 195, "temperature": 25}, {"value": 190, "temperature": 25}],
+])
+def test_case_rating_at_25c_refuses_malformed(bad):
+    with pytest.raises(ValueError):
+        case_rating_at_25c(bad, field="continuousDrainCurrent", mpn="X")

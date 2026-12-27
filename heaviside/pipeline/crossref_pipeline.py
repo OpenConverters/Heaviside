@@ -50,6 +50,7 @@ from heaviside.pipeline.value_parse import (
     resolve_dimensional_value as resolve_dimensional_value_strict,
 )
 from heaviside.pipeline.value_parse import (
+    case_rating_at_25c,
     resolve_on_resistance,
 )
 from heaviside.pipeline.crossref import (
@@ -2683,7 +2684,12 @@ def _summarize_candidate(env: dict[str, Any], category: str) -> dict[str, Any]:
                         mpn=mi.get("reference"),
                     )
                 ),
-                "id": elec.get("continuousDrainCurrent"),
+                # The T_C = 25 C rating only: a heatsink-referred point is not a case rating.
+                "id": case_rating_at_25c(
+                    elec.get("continuousDrainCurrent"),
+                    field="continuousDrainCurrent",
+                    mpn=mi.get("reference"),
+                ),
                 "qg": elec.get("totalGateCharge"),
                 "coss": elec.get("outputCapacitance"),
                 "vgs_threshold_max": vgs_th_max,

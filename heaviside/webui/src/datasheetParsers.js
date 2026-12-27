@@ -20,6 +20,25 @@ export function fmtVal(v, digits = 3) {
   return `${+v.toPrecision(digits)} `
 }
 export function fmtU(v, unit) { const s = fmtVal(v); return s != null ? `${s}${unit}` : '—' }
+// SAS continuousDrainCurrent / continuousCollectorCurrent: a number (the T_C = 25 °C rating) or
+// a list of {value, temperature, reference?} points. A point is case-referred (T_C) unless its
+// reference is 'heatsink' (T_H, Infineon XHP "I_D 1000 A at T_H = 45 °C"); a heatsink point is
+// never shown as the 25 °C case rating. Any other reference throws.
+function ratingRef(pt) {
+  const r = pt.reference
+  if (r == null || r === 'case') return 'T_C'
+  if (r === 'heatsink') return 'T_H'
+  throw new Error(`current rating point reference '${r}' is neither case nor heatsink`)
+}
+export function caseRating25(v) {
+  if (!Array.isArray(v)) return scalar(v)
+  const pt = v.find(p => ratingRef(p) === 'T_C' && p.temperature === 25)
+  return pt ? pt.value : null
+}
+export function ratingPointsNote(v) {
+  if (!Array.isArray(v)) return null
+  return v.map(p => `${fmtU(p.value, 'A')} @ ${ratingRef(p)}=${p.temperature} °C`).join(', ')
+}
 export function scalar(v) {
   if (v == null) return null
   if (typeof v === 'number') return v
@@ -71,13 +90,13 @@ function parseMosfet(env) {
     headline: [
       { sym: 'V_DS',     label: 'Drain-Source Voltage',     val: fmtU(el.drainSourceVoltage, 'V') },
       { sym: 'R_DS(on)', label: 'On Resistance',            val: fmtU(maxFirst(el.onResistance), 'Ω') },
-      { sym: 'I_D',      label: 'Continuous Drain Current', val: fmtU(el.continuousDrainCurrent, 'A') },
+      { sym: 'I_D',      label: 'Continuous Drain Current', val: fmtU(caseRating25(el.continuousDrainCurrent), 'A') },
     ],
     sections: [
       { title: 'Absolute Maximum Ratings', rows: [
         { param: 'Drain-Source Voltage',     sym: 'V_DS',       mtm: [null, el.drainSourceVoltage, null], unit: 'V' },
         { param: 'Gate-Source Voltage',      sym: 'V_GS',       mtm: [null, el.gateSourceVoltageMax, null], unit: 'V' },
-        { param: 'Continuous Drain Current', sym: 'I_D',        mtm: [null, el.continuousDrainCurrent, null], unit: 'A' },
+        { param: 'Continuous Drain Current', sym: 'I_D',        mtm: [null, caseRating25(el.continuousDrainCurrent), null], unit: 'A', note: ratingPointsNote(el.continuousDrainCurrent) },
         { param: 'Pulsed Drain Current',     sym: 'I_D(pulse)', mtm: [null, el.pulsedDrainCurrent, null], unit: 'A' },
         { param: 'Power Dissipation',        sym: 'P_D',        mtm: [null, el.powerDissipation, null], unit: 'W' },
       ]},

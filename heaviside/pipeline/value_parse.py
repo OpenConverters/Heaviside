@@ -327,3 +327,38 @@ def resolve_on_resistance(value: object, *, manufacturer: object, mpn: object) -
         raise ValueError(
             f"mosfet {manufacturer} {mpn}: onResistance {value!r} cannot be resolved: {exc}"
         ) from exc
+
+
+def case_rating_at_25c(value: object, *, field: str, mpn: object) -> float | None:
+    """A SAS ``continuousDrainCurrent`` / ``continuousCollectorCurrent`` as the T_C = 25 C rating.
+
+    A plain number (or dimensionWithTolerance) IS that rating. In the list form only a
+    case-referred point (``reference`` absent or ``"case"``) stated at 25 C counts; a point with
+    ``reference: "heatsink"`` is rated at the heatsink temperature T_H and is never a case rating
+    (Alf 2026-12-27). Returns None when the field is absent or the list has no such point.
+    Raises ``ValueError`` naming the part on a malformed point or an unknown reference.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        if isinstance(value, bool):
+            raise ValueError(f"{mpn}: {field} {value!r} is not a current")
+        if isinstance(value, (int, float)):
+            return float(value)
+        return resolve_dimensional_value(value, "nominal")
+    found: float | None = None
+    for pt in value:
+        if not isinstance(pt, dict):
+            raise ValueError(f"{mpn}: {field} point {pt!r} is not an object")
+        ref = pt.get("reference", "case")
+        if ref not in ("case", "heatsink"):
+            raise ValueError(f"{mpn}: {field} point reference {ref!r} is neither case nor heatsink")
+        v, t = pt.get("value"), pt.get("temperature")
+        if isinstance(v, bool) or isinstance(t, bool) or not isinstance(v, (int, float)) \
+                or not isinstance(t, (int, float)):
+            raise ValueError(f"{mpn}: {field} point {pt!r} is not {{value, temperature}} numbers")
+        if ref == "case" and t == 25:
+            if found is not None and found != float(v):
+                raise ValueError(f"{mpn}: {field} states two different case ratings at 25 C")
+            found = float(v)
+    return found
