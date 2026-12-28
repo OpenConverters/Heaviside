@@ -1,0 +1,35 @@
+name: Setup patched quicktype
+description: >
+  Build the patched quicktype from AlfVII/quicktype (cached by tag) and export
+  QUICKTYPE for scripts/gen_types.py. Upstream quicktype lacks the
+  allOf + unevaluatedProperties fix and gen_types refuses it.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "24"
+
+    - name: Cache the built quicktype
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/quicktype-local
+        key: quicktype-${{ runner.os }}-node24-v27.0.0-local.1
+
+    - name: Clone and build quicktype
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        git clone --depth 1 --branch v27.0.0-local.1 https://github.com/AlfVII/quicktype.git "$HOME/quicktype-local"
+        cd "$HOME/quicktype-local"
+        test "$(git rev-parse HEAD)" = e47b7458fae1b7f14bf4ff15a3238b3cce63eaf3
+        npm ci
+        npm run build
+
+    - name: Export QUICKTYPE
+      shell: bash
+      run: |
+        node "$HOME/quicktype-local/dist/index.js" --version
+        echo "QUICKTYPE=$HOME/quicktype-local" >> "$GITHUB_ENV"
