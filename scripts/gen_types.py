@@ -54,6 +54,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -100,7 +101,28 @@ REPO_MAP: dict[str, Path] = {
 
 #: Bump when the quicktype invocation or bundling changes, so existing
 #: checkouts regenerate even though the schemas themselves are unchanged.
-GENERATOR_VERSION = 6
+#: 7: quicktype >= 27 with the local allOf/unevaluatedProperties patch required.
+GENERATOR_VERSION = 7
+
+#: Oldest quicktype accepted. 23.x crashes with "s.codePointAt is not a
+#: function" on a non-string ``const`` (CTAS frequencyRange.notPrinted is
+#: ``{"const": true}``); 27.0.0 handles it. A floor only, never a cap.
+QUICKTYPE_MIN = (27, 0, 0)
+
+#: Lowest local patch level accepted, read from the ``-local.N`` suffix of the
+#: version string. Upstream quicktype >= 26.0.0 (27.0.0 included) rejects
+#: peas/peas, ras/RAS and ras/potentiometer with "Can't have non-specified
+#: required properties but forbidden additionalTypes": it ignores properties
+#: declared inside ``allOf`` members when a schema is sealed with
+#: ``unevaluatedProperties: false`` and ``required`` names one of them. The
+#: patched build (quicktype 27.0.0-local.1, local branch
+#: ``local-unevaluated-required``) fixes that. An unpatched quicktype is
+#: refused, never used.
+QUICKTYPE_LOCAL_PATCH_MIN = 1
+
+#: Environment variable naming the quicktype to use: an executable, a
+#: quicktype ``dist/index.js``, or a quicktype checkout (``<dir>/dist/index.js``).
+QUICKTYPE_ENV = "QUICKTYPE"
 
 # Source schema roots. Each entry: (repo key in REPO_MAP, subdir, output
 # bucket). Directories are scanned non-recursively (top-level *.json only).
@@ -119,19 +141,100 @@ SOURCES: list[tuple[str, str, str]] = [
 SKIP_STEMS: frozenset[str] = frozenset({"utils"})
 
 
+def _quicktype_version(cmd: list[str]) -> tuple[tuple[int, int, int], int | None]:
+    """``(version, local patch level)`` that ``cmd --version`` reports.
+
+    The local patch level is N from a ``-local.N`` suffix, ``None`` without
+    one. Exits if the version cannot be read.
+    """
+    res = subprocess.run([*cmd, "--version"], capture_output=True, text=True)
+    out = res.stdout + res.stderr
+    m = re.search(r"quicktype version (\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?", out)
+    if res.returncode != 0 or m is None:
+        print(
+            f"ERROR: could not read the quicktype version from `{' '.join(cmd)} --version` "
+            f"(exit {res.returncode}): {out.strip()[:300]}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    version = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    local = re.fullmatch(r"-local\.(\d+)", m.group(4) or "")
+    return version, (int(local.group(1)) if local else None)
+
+
+def _quicktype_from_env(value: str) -> list[str]:
+    """The command for ``$QUICKTYPE``; exits if it names nothing runnable."""
+    path = Path(value).expanduser()
+    if path.is_dir():
+        path = path / "dist" / "index.js"
+    if path.suffix in {".js", ".mjs", ".cjs"}:
+        node = shutil.which("node")
+        if not path.is_file() or node is None:
+            print(
+                f"ERROR: {QUICKTYPE_ENV}={value} -> {path}: "
+                + ("no such file (build the quicktype checkout: `npm ci && npm run build`)"
+                   if not path.is_file() else "`node` not found on PATH"),
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        return [node, str(path)]
+    exe = shutil.which(str(path))
+    if exe is None:
+        print(f"ERROR: {QUICKTYPE_ENV}={value} is not an executable file.", file=sys.stderr)
+        sys.exit(2)
+    return [exe]
+
+
 def _quicktype_cmd() -> list[str]:
-    """Prefer a globally installed quicktype; fall back to npx."""
-    exe = shutil.which("quicktype")
-    if exe is not None:
-        return [exe]
-    if shutil.which("npx") is not None:
-        return ["npx", "--yes", "quicktype"]
-    print(
-        "ERROR: neither `quicktype` nor `npx` found on PATH. "
-        "Install Node.js >= 18 and `npm install -g quicktype`.",
-        file=sys.stderr,
+    """The quicktype to run: ``$QUICKTYPE`` if set, else the first on PATH, else npx.
+
+    Whichever it is must be >= QUICKTYPE_MIN and carry the local patch
+    (``-local.N``, N >= QUICKTYPE_LOCAL_PATCH_MIN). Anything else is refused,
+    never used and never silently swapped for another install.
+    """
+    floor = ".".join(map(str, QUICKTYPE_MIN))
+    wanted = f"{floor}-local.{QUICKTYPE_LOCAL_PATCH_MIN}"
+    how_to = (
+        f"Point {QUICKTYPE_ENV} at the patched build, e.g. "
+        f"`{QUICKTYPE_ENV}=<quicktype checkout on local-unevaluated-required> make types`."
     )
-    sys.exit(2)
+    env = os.environ.get(QUICKTYPE_ENV)
+    if env:
+        cmd = _quicktype_from_env(env)
+        how = f"{QUICKTYPE_ENV}={env}"
+    elif (exe := shutil.which("quicktype")) is not None:
+        cmd = [exe]
+        how = f"`{exe}` (first quicktype on PATH)"
+    elif shutil.which("npx") is not None:
+        cmd = ["npx", "--yes", "quicktype@latest"]
+        how = "`npx quicktype@latest`"
+    else:
+        print(
+            f"ERROR: {QUICKTYPE_ENV} is unset and neither `quicktype` nor `npx` is on PATH. "
+            + how_to,
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    version, local = _quicktype_version(cmd)
+    shown = ".".join(map(str, version)) + (f"-local.{local}" if local is not None else "")
+    if version < QUICKTYPE_MIN:
+        print(
+            f"ERROR: {how} is quicktype {shown}; gen_types needs >= {wanted}. "
+            "quicktype 23.x crashes (\"s.codePointAt is not a function\") on a boolean "
+            f"`const` in the schemas. {how_to}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    if local is None or local < QUICKTYPE_LOCAL_PATCH_MIN:
+        print(
+            f"ERROR: {how} is quicktype {shown}, without the local patch (>= {wanted}). "
+            "Unpatched quicktype >= 26 rejects peas/peas, ras/RAS and ras/potentiometer "
+            "(a `required` property declared inside `allOf` under `unevaluatedProperties: "
+            f"false`). {how_to}",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+    return cmd
 
 
 def _module_name(stem: str) -> str:
