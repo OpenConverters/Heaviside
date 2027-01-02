@@ -1424,6 +1424,22 @@ def _eia_case_from_dims(dims: tuple[float, float, float | None] | None) -> str:
     return ""
 
 
+def _body_axes(mech: dict[str, Any]) -> dict[str, float | None]:
+    """Length, width and height a ``mechanical`` block states, None where it states none.
+
+    They stand directly under ``mechanical`` (the PEAS block: magnetics, and the
+    capacitors already moved to it) or in its ``dimensions`` group (capacitors not
+    moved yet, connectors).
+    """
+    nested = mech.get("dimensions")
+    nested = nested if isinstance(nested, dict) else {}
+    axes: dict[str, float | None] = {}
+    for axis in ("length", "width", "height"):
+        value = _dim_value(mech.get(axis))
+        axes[axis] = value if value is not None else _dim_value(nested.get(axis))
+    return axes
+
+
 def _mechanical_dimensions(
     env: dict[str, Any], category: str
 ) -> tuple[float, float, float | None] | None:
@@ -1439,20 +1455,11 @@ def _mechanical_dimensions(
         return None
     if not isinstance(mech, dict):
         return None
-    length = _dim_value(mech.get("length"))
-    width = _dim_value(mech.get("width"))
-    height = _dim_value(mech.get("height"))
-    nested = mech.get("dimensions")
-    if isinstance(nested, dict):
-        if length is None:
-            length = _dim_value(nested.get("length"))
-        if width is None:
-            width = _dim_value(nested.get("width"))
-        if height is None:
-            height = _dim_value(nested.get("height"))
+    axes = _body_axes(mech)
+    length, width = axes["length"], axes["width"]
     if length is None or width is None:
         return None
-    return (length, width, height)
+    return (length, width, axes["height"])
 
 
 def _extract_dimensions(
@@ -1460,8 +1467,7 @@ def _extract_dimensions(
 ) -> tuple[float, float, float | None] | None:
     """Return the part's physical body size as (length, width, height) in metres.
 
-    Tries an explicit mechanical drawing first (``mechanical.length/width/height``
-    for magnetics, ``mechanical.dimensions.*`` for caps/connectors), then falls
+    Tries an explicit mechanical drawing first (see :func:`_body_axes`), then falls
     back to the standard EIA footprint for a recognised chip case code. Height
     may be None when only a footprint is known. Returns None when nothing is
     available — no fabrication (CLAUDE.md: surface the gap, don't guess).
@@ -6854,13 +6860,9 @@ def _source_footprint_gap(comp: dict[str, Any]) -> str:
                 .get("mechanical") or {})
     except (KeyError, TypeError):
         mech = {}
-    known = []
-    for axis in ("length", "width", "height"):
-        v = _dim_value(mech.get(axis)) if isinstance(mech, dict) else None
-        if v is not None:
-            known.append(f"{axis} {v * 1e3:g} mm")
-    missing = [a for a in ("length", "width") if not isinstance(mech, dict)
-               or _dim_value(mech.get(a)) is None]
+    axes = _body_axes(mech if isinstance(mech, dict) else {})
+    known = [f"{axis} {v * 1e3:g} mm" for axis, v in axes.items() if v is not None]
+    missing = [axis for axis in ("length", "width") if axes[axis] is None]
     have = f"has {', '.join(known)}" if known else "has no mechanical dimensions"
     case = _extract_package(env, cat)
     case_txt = f"case code {case!r} is not resolvable" if case else "no case code"
